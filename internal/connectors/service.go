@@ -69,7 +69,8 @@ func (s *Service) takeFailFlagLocked(name string) (string, bool) {
 
 // Get resolves a connector by id, name or ARN. The model's identifier shape
 // admits all three, so a client that kept the ARN from create can read back
-// with it. A version suffix on an ARN is ignored here; Lookup honours it.
+// with it. Get names the connector and drops any version suffix, so callers that act
+// on the whole connector must refuse a pinned identifier first; Lookup honours it.
 func (s *Service) Get(region, identifier string) (*Connector, bool) {
 	base, _, _, ok := splitIdentifier(identifier)
 	if !ok {

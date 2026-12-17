@@ -272,6 +272,56 @@
       }
     },
     {
+      "name": "update-pinned-refused",
+      "operation": "UpdateNetworkConnector",
+      "method": "PUT",
+      "path": "/2026-04-04/network-connectors/${connectorArn}:1",
+      "body": {
+        "Configuration": {
+          "VpcEgressConfiguration": {
+            "SubnetIds": [
+              "${subnetId2}"
+            ],
+            "SecurityGroupIds": [
+              "${securityGroupId}"
+            ],
+            "AssociatedComputeResourceTypes": [
+              "MicroVm"
+            ],
+            "NetworkProtocol": "IPv4"
+          }
+        },
+        "ClientToken": "m80-conformance-versions-token-02",
+        "OperatorRole": "${operatorRoleArn}"
+      },
+      "expect": {
+        "status": 400,
+        "errorType": "InvalidParameterValueException"
+      }
+    },
+    {
+      "name": "delete-pinned-refused",
+      "operation": "DeleteNetworkConnector",
+      "method": "DELETE",
+      "path": "/2026-04-04/network-connectors/${connectorArn}:1",
+      "expect": {
+        "status": 400,
+        "errorType": "InvalidParameterValueException"
+      }
+    },
+    {
+      "name": "get-after-refusals",
+      "operation": "GetNetworkConnector",
+      "method": "GET",
+      "path": "/2026-04-04/network-connectors/${connectorId}",
+      "expect": {
+        "status": 200,
+        "bodyMatch": {
+          "LatestVersion": 2
+        }
+      }
+    },
+    {
       "name": "delete",
       "operation": "DeleteNetworkConnector",
       "method": "DELETE",

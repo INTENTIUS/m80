@@ -578,3 +578,30 @@ func TestConnectorsAreRegionScoped(t *testing.T) {
 		t.Errorf("eu-west-1 sees %d us-east-1 connectors", n)
 	}
 }
+
+// A pinned ARN is refused by Update and Delete, and the connector is left
+// alone. Get still returns the pinned version.
+func TestPinnedARNRefusedOnUpdateAndDelete(t *testing.T) {
+	h := newHarness(t)
+	id, _ := h.create(t, "conn")
+	h.clk.Advance(hop)
+	pinned := "/2026-04-04/network-connectors/arn:aws:lambda:" + region + ":" + AccountID + ":network-connector:" + id + ":1"
+
+	for _, c := range []struct {
+		method string
+		body   map[string]any
+	}{{"PUT", createBody("conn")}, {"DELETE", nil}} {
+		rec, _ := h.do(c.method, pinned, c.body)
+		if rec.Code != http.StatusBadRequest || rec.Header().Get("X-Amzn-Errortype") != "InvalidParameterValueException" {
+			t.Errorf("%s pinned: status %d (%s)", c.method, rec.Code, rec.Body.String())
+		}
+	}
+	h.clk.Advance(hop)
+	rec, doc := h.do("GET", "/2026-04-04/network-connectors/"+id, nil)
+	if rec.Code != http.StatusOK || doc["State"] != StateActive {
+		t.Errorf("connector after refusals: status %d state %v", rec.Code, doc["State"])
+	}
+	if rec, doc := h.do("GET", pinned, nil); rec.Code != http.StatusOK || doc["Version"] != float64(1) {
+		t.Errorf("get pinned: status %d version %v", rec.Code, doc["Version"])
+	}
+}
