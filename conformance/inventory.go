@@ -7,6 +7,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"sort"
+	"sync"
 )
 
 //go:embed inventory.json
@@ -34,11 +35,8 @@ func Operations() []string {
 	return out
 }
 
-// Bounds is the model's min and max for a list or string shape of one service ("Lambda Core"), read from the
-// inventory so a limit AWS raises reaches m80 when the inventory is
-// refreshed, with no constant to edit. ok is false when the shape is absent
-// or has no max; min is 0 when the shape has none.
-func Bounds(service, shape string) (min, max int, ok bool) {
+// shapeBounds is every shape's min and max, parsed from the inventory once.
+var shapeBounds = sync.OnceValue(func() map[string]map[string]struct{ Min, Max *int } {
 	var doc struct {
 		Shapes map[string]map[string]struct {
 			Min *int `json:"min"`
@@ -48,7 +46,22 @@ func Bounds(service, shape string) (min, max int, ok bool) {
 	if err := json.Unmarshal(inventoryJSON, &doc); err != nil {
 		panic("conformance: embedded inventory.json: " + err.Error())
 	}
-	s, found := doc.Shapes[service][shape]
+	out := map[string]map[string]struct{ Min, Max *int }{}
+	for svc, shapes := range doc.Shapes {
+		out[svc] = map[string]struct{ Min, Max *int }{}
+		for name, s := range shapes {
+			out[svc][name] = struct{ Min, Max *int }{s.Min, s.Max}
+		}
+	}
+	return out
+})
+
+// Bounds is the model's min and max for a list or string shape of one service ("Lambda Core"), read from the
+// inventory so a limit AWS raises reaches m80 when the inventory is
+// refreshed, with no constant to edit. ok is false when the shape is absent
+// or has no max; min is 0 when the shape has none.
+func Bounds(service, shape string) (min, max int, ok bool) {
+	s, found := shapeBounds()[service][shape]
 	if !found || s.Max == nil {
 		return 0, 0, false
 	}
@@ -56,4 +69,23 @@ func Bounds(service, shape string) (min, max int, ok bool) {
 		min = *s.Min
 	}
 	return min, *s.Max, true
+}
+
+// Range is Bounds for a limit m80 enforces: the model's min and max for one
+// shape, max 0 when the model sets only a min. A shape the inventory does not
+// hold, or holds with neither, panics when the package that asks is
+// initialised, so a rename in the model fails every test rather than turning
+// a check off.
+func Range(service, shape string) (min, max int) {
+	s, found := shapeBounds()[service][shape]
+	if !found || (s.Min == nil && s.Max == nil) {
+		panic("conformance: the inventory has no min or max for " + service + "/" + shape)
+	}
+	if s.Min != nil {
+		min = *s.Min
+	}
+	if s.Max != nil {
+		max = *s.Max
+	}
+	return min, max
 }

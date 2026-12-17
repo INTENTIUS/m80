@@ -24,18 +24,22 @@ type shape struct {
 	Type    string            `json:"type,omitempty"`
 	Members map[string]string `json:"members,omitempty"`
 	// Locations maps a member bound to the URI, query string or a header to
-	// "<location> <wire name>".
+	// "<location> <wire name>", and a body member whose JSON key differs from
+	// its name to "body <wire name>".
 	Locations map[string]string `json:"locations,omitempty"`
 	Required  []string          `json:"required,omitempty"`
-	Enum      []string          `json:"enum,omitempty"`
-	Element   string            `json:"element,omitempty"` // a list's member shape
-	Key       string            `json:"key,omitempty"`     // a map's key shape
-	Value     string            `json:"value,omitempty"`   // a map's value shape
-	Min       json.Number       `json:"min,omitempty"`
-	Max       json.Number       `json:"max,omitempty"`
-	Pattern   string            `json:"pattern,omitempty"`
-	Sensitive bool              `json:"sensitive,omitempty"`
-	Union     bool              `json:"union,omitempty"`
+	// IdempotencyTokens lists the members a client fills with a fresh token
+	// when the caller leaves them out.
+	IdempotencyTokens []string    `json:"idempotencyTokens,omitempty"`
+	Enum              []string    `json:"enum,omitempty"`
+	Element           string      `json:"element,omitempty"` // a list's member shape
+	Key               string      `json:"key,omitempty"`     // a map's key shape
+	Value             string      `json:"value,omitempty"`   // a map's value shape
+	Min               json.Number `json:"min,omitempty"`
+	Max               json.Number `json:"max,omitempty"`
+	Pattern           string      `json:"pattern,omitempty"`
+	Sensitive         bool        `json:"sensitive,omitempty"`
+	Union             bool        `json:"union,omitempty"`
 	// Retryable is the error's retryable trait: "throttling" or "retryable".
 	Retryable  string `json:"retryable,omitempty"`
 	HTTPStatus int    `json:"httpStatus,omitempty"` // an error's status code
@@ -51,9 +55,10 @@ type serviceModel struct {
 	Shapes map[string]struct {
 		Type    string `json:"type"`
 		Members map[string]struct {
-			Shape        string `json:"shape"`
-			Location     string `json:"location"`
-			LocationName string `json:"locationName"`
+			Shape            string `json:"shape"`
+			Location         string `json:"location"`
+			LocationName     string `json:"locationName"`
+			IdempotencyToken bool   `json:"idempotencyToken"`
 		} `json:"members"`
 		Required  []string               `json:"required"`
 		Enum      []string               `json:"enum"`
@@ -139,13 +144,23 @@ func parseServiceModel(raw []byte) (model, error) {
 			s.Members = map[string]string{}
 			for k, v := range sh.Members {
 				s.Members[k] = v.Shape
-				if v.Location != "" {
+				loc := strings.TrimSpace(v.Location + " " + v.LocationName)
+				if v.Location == "" && v.LocationName != "" {
+					// A body member under another JSON key: m80 must
+					// read and write that key, not the member's name.
+					loc = "body " + v.LocationName
+				}
+				if loc != "" {
 					if s.Locations == nil {
 						s.Locations = map[string]string{}
 					}
-					s.Locations[k] = strings.TrimSpace(v.Location + " " + v.LocationName)
+					s.Locations[k] = loc
+				}
+				if v.IdempotencyToken {
+					s.IdempotencyTokens = append(s.IdempotencyTokens, k)
 				}
 			}
+			sort.Strings(s.IdempotencyTokens)
 		}
 		if len(sh.Required) > 0 {
 			s.Required = sortedCopy(sh.Required)

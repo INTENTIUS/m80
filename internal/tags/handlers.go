@@ -70,8 +70,8 @@ func (h *handlers) tag(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for k, v := range req.Tags {
-		if len(k) < 1 || len(k) > MaxKeyLength {
-			invalidParameter(w, "Tag key must be between 1 and "+
+		if len(k) < MinKeyLength || len(k) > MaxKeyLength {
+			invalidParameter(w, "Tag key must be between "+strconv.Itoa(MinKeyLength)+" and "+
 				strconv.Itoa(MaxKeyLength)+" characters: "+k)
 			return
 		}

@@ -348,9 +348,22 @@ func TestParseOperationRates(t *testing.T) {
 	if m["RunMicrovm"] != 7 || m["SuspendMicrovm"] != 2 || m["GetMicrovm"] != 0 {
 		t.Errorf("got %v", m)
 	}
-	for _, bad := range []string{"RunMicrovm", "RunMicrovm=x", "=3", "RunMicrovm=-1"} {
+	for _, bad := range []string{"RunMicrovm", "RunMicrovm=x", "=3", "RunMicrovm=-1", "RunMicroVm=5", "GetMicrovm=5,Frobnicate=1"} {
 		if _, err := ParseOperationRates(bad, false); err == nil {
 			t.Errorf("%q accepted", bad)
+		}
+	}
+}
+
+// A default rate on an operation m80 does not route would never bind.
+func TestAWSDefaultRatesNameRoutedOperations(t *testing.T) {
+	routed := map[string]bool{}
+	for _, r := range api.Routes {
+		routed[r.Operation] = true
+	}
+	for op := range AWSDefaultRates {
+		if !routed[op] {
+			t.Errorf("AWSDefaultRates names %s, which m80 does not route", op)
 		}
 	}
 }

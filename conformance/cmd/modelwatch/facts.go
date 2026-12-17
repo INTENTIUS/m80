@@ -47,6 +47,9 @@ func shapeFacts(s shape) map[string]string {
 	for _, m := range s.Required {
 		f["required "+m] = ""
 	}
+	for _, m := range s.IdempotencyTokens {
+		f["idempotencyToken "+m] = ""
+	}
 	for _, v := range s.Enum {
 		f["enum "+v] = ""
 	}
@@ -165,6 +168,8 @@ func shapeFromFacts(attrs map[string]string) (shape, error) {
 			s.Locations[arg] = v
 		case "required":
 			s.Required = append(s.Required, arg)
+		case "idempotencyToken":
+			s.IdempotencyTokens = append(s.IdempotencyTokens, arg)
 		case "enum":
 			s.Enum = append(s.Enum, arg)
 		case "element":
@@ -198,6 +203,7 @@ func shapeFromFacts(attrs map[string]string) (shape, error) {
 		}
 	}
 	sort.Strings(s.Required)
+	sort.Strings(s.IdempotencyTokens)
 	sort.Strings(s.Enum)
 	return s, nil
 }

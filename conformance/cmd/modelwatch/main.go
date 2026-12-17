@@ -5,8 +5,9 @@
 // Core. botocore is generated from the same models AWS publishes in
 // aws/api-models-aws, in the form this command reads. The comparison covers
 // operations, routes, response codes, error lists, shapes, members, member
-// locations, required members, enum values and the constraint traits (min,
-// max, pattern, sensitive, retryable, error status). It also lists inventory
+// locations and wire names (body ones included), required members,
+// idempotency tokens, enum values and the constraint traits (min, max,
+// pattern, sensitive, retryable, error status). It also lists inventory
 // operations that m80 does not route.
 //
 // The inventory equals the models except for the findings on

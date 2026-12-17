@@ -66,8 +66,8 @@ None is required.
 | `-max-network-connectors` | uncapped | Network connectors per Region, where AWS's limit is 1,000 |
 | `-throttle-requests-per-interval` | off | Requests allowed per interval before throttling |
 | `-throttle-interval-seconds` | `1` | Length of the throttle interval |
-| `-throttle-operations` | off | `Operation=N,...`: requests per interval for single operations, such as `RunMicrovm=5,SuspendMicrovm=2` |
-| `-throttle-aws-defaults` | off | Apply AWS's documented default rate to each MicroVM operation (`RunMicrovm` 5 a second, `GetMicrovm` 100, and so on). `-throttle-operations` overrides single entries |
+| `-throttle-operations` | off | `Operation=N,...`: N requests per `-throttle-interval-seconds` for single operations, such as `RunMicrovm=5,SuspendMicrovm=2`. That is per second only at the default interval. A name m80 does not serve stops it at startup |
+| `-throttle-aws-defaults` | off | Apply AWS's documented default rate to each MicroVM operation (`RunMicrovm` 5, `GetMicrovm` 100, and so on). AWS's rates are per second, and m80 applies them per `-throttle-interval-seconds`, so they match AWS only at the default interval. `-throttle-operations` overrides single entries |
 | `-throttle-reason` | | `ThrottleReason` on throttles for the connector and tags families |
 | `-throttle-retry-after-seconds` | | `Retry-After` on throttles. `0` omits it |
 

@@ -30,7 +30,8 @@ const microvmsModel = `{
   "shapes": {
     "RunMicrovmRequest": {"type": "structure", "required": ["imageIdentifier", "chipset"],
       "members": {"imageIdentifier": {"shape": "String"}, "chipset": {"shape": "Chipset"},
-        "environment": {"shape": "EnvironmentVariableMap"}}},
+        "environment": {"shape": "EnvironmentVariableMap", "locationName": "environmentVariables"},
+        "clientToken": {"shape": "String", "idempotencyToken": true}}},
     "ListMicrovmsRequest": {"type": "structure",
       "members": {"maxResults": {"shape": "Integer", "location": "querystring", "locationName": "maxResults"}}},
     "Chipset": {"type": "string", "enum": ["GRAVITON"]},
@@ -94,6 +95,15 @@ func TestParseServiceModel(t *testing.T) {
 	}
 	if r := m.Shapes["RunMicrovmRequest"].Required; !reflect.DeepEqual(r, []string{"chipset", "imageIdentifier"}) {
 		t.Errorf("required: %v", r)
+	}
+	if l := m.Shapes["RunMicrovmRequest"].Locations["environment"]; l != "body environmentVariables" {
+		t.Errorf("body location: %q", l)
+	}
+	if l, ok := m.Shapes["RunMicrovmRequest"].Locations["chipset"]; ok {
+		t.Errorf("a body member under its own name has a location: %q", l)
+	}
+	if i := m.Shapes["RunMicrovmRequest"].IdempotencyTokens; !reflect.DeepEqual(i, []string{"clientToken"}) {
+		t.Errorf("idempotency tokens: %v", i)
 	}
 }
 
@@ -244,6 +254,48 @@ func TestWatchReportsChangedMaxAndNewEnumValue(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in\n%s", want, out)
 		}
+	}
+}
+
+// A member that stops being an idempotency token changes what a client sends
+// on a retry, and a body member's wire name is the JSON key m80 must read.
+// The watch reports both.
+func TestWatchReportsIdempotencyAndBodyWireName(t *testing.T) {
+	for name, tc := range map[string]struct{ from, to, want string }{
+		"idempotency token dropped": {
+			`"clientToken": {"shape": "String", "idempotencyToken": true}`,
+			`"clientToken": {"shape": "String"}`,
+			"REMOVED shape Lambda Microvms/RunMicrovmRequest idempotencyToken clientToken",
+		},
+		"idempotency token added": {
+			`"chipset": {"shape": "Chipset"}`,
+			`"chipset": {"shape": "Chipset", "idempotencyToken": true}`,
+			"ADDED shape Lambda Microvms/RunMicrovmRequest idempotencyToken chipset",
+		},
+		"body wire name changed": {
+			`"locationName": "environmentVariables"`,
+			`"locationName": "environment"`,
+			"CHANGED shape Lambda Microvms/RunMicrovmRequest location environment: body environmentVariables -> body environment",
+		},
+		"body wire name added": {
+			`"chipset": {"shape": "Chipset"}`,
+			`"chipset": {"shape": "Chipset", "locationName": "Chipset"}`,
+			"ADDED shape Lambda Microvms/RunMicrovmRequest location chipset: body Chipset",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ws := newWorkspace(t)
+			ws.accept(t, map[int][]string{1: {unroutedFrob}})
+			changed := strings.Replace(microvmsModel, tc.from, tc.to, 1)
+			if changed == microvmsModel {
+				t.Fatalf("fixture has no %s", tc.from)
+			}
+			ws.write(t, ws.microvms, changed)
+			code, out := ws.run(t)
+			if code != 1 || !strings.Contains(out, "not accepted: 1") || !strings.Contains(out, tc.want) {
+				t.Errorf("exit %d, want 1 with %q:\n%s", code, tc.want, out)
+			}
+		})
 	}
 }
 
