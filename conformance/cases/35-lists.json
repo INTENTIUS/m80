@@ -27,7 +27,8 @@
         }
       },
       "capture": {
-        "arna": "imageArn"
+        "arna": "imageArn",
+        "versiona": "imageVersion"
       }
     },
     {
@@ -47,7 +48,8 @@
         }
       },
       "capture": {
-        "arnb": "imageArn"
+        "arnb": "imageArn",
+        "versionb": "imageVersion"
       }
     },
     {
@@ -120,7 +122,8 @@
       "method": "GET",
       "path": "/2025-09-09/managed-microvm-images/arn:aws:lambda:${region}:aws:microvm-image:al2023-1/versions?nextToken=not-a-token",
       "expect": {
-        "errorType": "ValidationException"
+        "errorType": "ValidationException",
+        "status": 400
       }
     },
     {
@@ -161,6 +164,13 @@
           ],
           "exact": true,
           "minItems": 1
+        },
+        "bodyMatch": {
+          "items": [
+            {
+              "name": "m80-conf-lists-a"
+            }
+          ]
         }
       },
       "capture": {
@@ -187,6 +197,13 @@
           ],
           "exact": true,
           "minItems": 1
+        },
+        "bodyMatch": {
+          "items": [
+            {
+              "name": "m80-conf-lists-b"
+            }
+          ]
         }
       }
     },
@@ -196,7 +213,8 @@
       "method": "GET",
       "path": "/2025-09-09/microvm-images?maxResults=1&nextToken=${imageToken}",
       "expect": {
-        "errorType": "ValidationException"
+        "errorType": "ValidationException",
+        "status": 400
       }
     },
     {
@@ -217,7 +235,8 @@
       "method": "GET",
       "path": "/2025-09-09/microvm-images?nextToken=not-a-token",
       "expect": {
-        "errorType": "ValidationException"
+        "errorType": "ValidationException",
+        "status": 400
       }
     },
     {
@@ -226,7 +245,8 @@
       "method": "GET",
       "path": "/2025-09-09/microvm-images/${arna}/versions?nextToken=not-a-token",
       "expect": {
-        "errorType": "ValidationException"
+        "errorType": "ValidationException",
+        "status": 400
       }
     },
     {
@@ -262,7 +282,8 @@
       "method": "GET",
       "path": "/2025-09-09/microvm-images/${arna}/versions/1.0/builds?nextToken=not-a-token",
       "expect": {
-        "errorType": "ValidationException"
+        "errorType": "ValidationException",
+        "status": 400
       }
     },
     {
@@ -283,7 +304,8 @@
       "method": "GET",
       "path": "/2025-09-09/microvms?nextToken=not-a-token",
       "expect": {
-        "errorType": "ValidationException"
+        "errorType": "ValidationException",
+        "status": 400
       }
     },
     {
@@ -319,7 +341,575 @@
       "method": "GET",
       "path": "/2026-04-04/network-connectors?Marker=not-a-marker",
       "expect": {
+        "errorType": "InvalidParameterValueException",
+        "status": 400
+      }
+    },
+    {
+      "name": "built-a",
+      "operation": "GetMicrovmImageVersion",
+      "method": "GET",
+      "path": "/2025-09-09/microvm-images/${arna}/versions/${versiona}",
+      "expect": {
+        "status": 200
+      },
+      "until": {
+        "path": "state",
+        "equals": "SUCCESSFUL",
+        "timeoutSec": 2700,
+        "intervalSec": 10
+      }
+    },
+    {
+      "name": "built-b",
+      "operation": "GetMicrovmImageVersion",
+      "method": "GET",
+      "path": "/2025-09-09/microvm-images/${arnb}/versions/${versionb}",
+      "expect": {
+        "status": 200
+      },
+      "until": {
+        "path": "state",
+        "equals": "SUCCESSFUL",
+        "timeoutSec": 2700,
+        "intervalSec": 10
+      }
+    },
+    {
+      "name": "run-a1",
+      "operation": "RunMicrovm",
+      "method": "POST",
+      "path": "/2025-09-09/microvms",
+      "body": {
+        "imageIdentifier": "${arna}"
+      },
+      "expect": {
+        "status": 200
+      },
+      "capture": {
+        "vma1": "microvmId"
+      }
+    },
+    {
+      "name": "run-a2",
+      "operation": "RunMicrovm",
+      "method": "POST",
+      "path": "/2025-09-09/microvms",
+      "body": {
+        "imageIdentifier": "${arna}"
+      },
+      "expect": {
+        "status": 200
+      },
+      "capture": {
+        "vma2": "microvmId"
+      }
+    },
+    {
+      "name": "running-vma1",
+      "operation": "GetMicrovm",
+      "method": "GET",
+      "path": "/2025-09-09/microvms/${vma1}",
+      "expect": {
+        "status": 200
+      },
+      "until": {
+        "path": "state",
+        "equals": "RUNNING",
+        "timeoutSec": 600,
+        "intervalSec": 5
+      }
+    },
+    {
+      "name": "running-vma2",
+      "operation": "GetMicrovm",
+      "method": "GET",
+      "path": "/2025-09-09/microvms/${vma2}",
+      "expect": {
+        "status": 200
+      },
+      "until": {
+        "path": "state",
+        "equals": "RUNNING",
+        "timeoutSec": 600,
+        "intervalSec": 5
+      }
+    },
+    {
+      "name": "terminate-vma1",
+      "operation": "TerminateMicrovm",
+      "method": "DELETE",
+      "path": "/2025-09-09/microvms/${vma1}",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "terminated-vma1",
+      "operation": "GetMicrovm",
+      "method": "GET",
+      "path": "/2025-09-09/microvms/${vma1}",
+      "expect": {
+        "status": 200
+      },
+      "until": {
+        "path": "state",
+        "equals": "TERMINATED",
+        "timeoutSec": 600,
+        "intervalSec": 5
+      }
+    },
+    {
+      "name": "run-b",
+      "operation": "RunMicrovm",
+      "method": "POST",
+      "path": "/2025-09-09/microvms",
+      "body": {
+        "imageIdentifier": "${arnb}"
+      },
+      "expect": {
+        "status": 200
+      },
+      "capture": {
+        "vmb": "microvmId"
+      }
+    },
+    {
+      "name": "running-vmb",
+      "operation": "GetMicrovm",
+      "method": "GET",
+      "path": "/2025-09-09/microvms/${vmb}",
+      "expect": {
+        "status": 200
+      },
+      "until": {
+        "path": "state",
+        "equals": "RUNNING",
+        "timeoutSec": 600,
+        "intervalSec": 5
+      }
+    },
+    {
+      "name": "vms-filter-image-a",
+      "operation": "ListMicrovms",
+      "method": "GET",
+      "path": "/2025-09-09/microvms?imageIdentifier=${arna}&imageVersion=${versiona}&maxResults=10",
+      "expect": {
+        "status": 200,
+        "itemShape": {
+          "path": "items",
+          "required": [
+            "imageArn",
+            "imageVersion",
+            "microvmId",
+            "startedAt",
+            "state"
+          ],
+          "exact": true,
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "bodyMatch": {
+          "items": [
+            {
+              "microvmId": "${vma1}"
+            },
+            {
+              "microvmId": "${vma2}"
+            }
+          ],
+          "nextToken": null
+        }
+      }
+    },
+    {
+      "name": "vms-filter-image-b",
+      "operation": "ListMicrovms",
+      "method": "GET",
+      "path": "/2025-09-09/microvms?imageIdentifier=${arnb}&imageVersion=${versionb}",
+      "expect": {
+        "status": 200,
+        "itemShape": {
+          "path": "items",
+          "required": [
+            "imageArn",
+            "imageVersion",
+            "microvmId",
+            "startedAt",
+            "state"
+          ],
+          "exact": true,
+          "minItems": 1,
+          "maxItems": 1
+        },
+        "bodyMatch": {
+          "items": [
+            {
+              "microvmId": "${vmb}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "vms-filter-wrong-version",
+      "operation": "ListMicrovms",
+      "method": "GET",
+      "path": "/2025-09-09/microvms?imageIdentifier=${arna}&imageVersion=no-such-version",
+      "expect": {
+        "status": 200,
+        "itemShape": {
+          "path": "items",
+          "required": [],
+          "maxItems": 0
+        },
+        "bodyMatch": {
+          "items": []
+        }
+      }
+    },
+    {
+      "name": "vms-page-1",
+      "operation": "ListMicrovms",
+      "method": "GET",
+      "path": "/2025-09-09/microvms?imageIdentifier=${arna}&imageVersion=${versiona}&maxResults=1",
+      "expect": {
+        "status": 200,
+        "itemShape": {
+          "path": "items",
+          "required": [
+            "imageArn",
+            "imageVersion",
+            "microvmId",
+            "startedAt",
+            "state"
+          ],
+          "exact": true,
+          "minItems": 1,
+          "maxItems": 1
+        },
+        "bodyMatch": {
+          "items": [
+            {
+              "microvmId": "${vma1}"
+            }
+          ]
+        }
+      },
+      "capture": {
+        "vmToken": "nextToken"
+      }
+    },
+    {
+      "name": "terminate-vma2",
+      "operation": "TerminateMicrovm",
+      "method": "DELETE",
+      "path": "/2025-09-09/microvms/${vma2}",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "terminated-vma2",
+      "operation": "GetMicrovm",
+      "method": "GET",
+      "path": "/2025-09-09/microvms/${vma2}",
+      "expect": {
+        "status": 200
+      },
+      "until": {
+        "path": "state",
+        "equals": "TERMINATED",
+        "timeoutSec": 600,
+        "intervalSec": 5
+      }
+    },
+    {
+      "name": "run-a3",
+      "operation": "RunMicrovm",
+      "method": "POST",
+      "path": "/2025-09-09/microvms",
+      "body": {
+        "imageIdentifier": "${arna}"
+      },
+      "expect": {
+        "status": 200
+      },
+      "capture": {
+        "vma3": "microvmId"
+      }
+    },
+    {
+      "name": "vms-page-2-after-create",
+      "operation": "ListMicrovms",
+      "method": "GET",
+      "path": "/2025-09-09/microvms?imageIdentifier=${arna}&imageVersion=${versiona}&maxResults=1&nextToken=${vmToken}",
+      "expect": {
+        "status": 200,
+        "itemShape": {
+          "path": "items",
+          "required": [
+            "imageArn",
+            "imageVersion",
+            "microvmId",
+            "startedAt",
+            "state"
+          ],
+          "exact": true,
+          "minItems": 1,
+          "maxItems": 1
+        },
+        "bodyMatch": {
+          "items": [
+            {
+              "microvmId": "${vma2}"
+            }
+          ]
+        }
+      },
+      "capture": {
+        "vmToken2": "nextToken"
+      }
+    },
+    {
+      "name": "vms-page-3-sees-create",
+      "operation": "ListMicrovms",
+      "method": "GET",
+      "path": "/2025-09-09/microvms?imageIdentifier=${arna}&imageVersion=${versiona}&maxResults=1&nextToken=${vmToken2}",
+      "expect": {
+        "status": 200,
+        "itemShape": {
+          "path": "items",
+          "required": [
+            "imageArn",
+            "imageVersion",
+            "microvmId",
+            "startedAt",
+            "state"
+          ],
+          "exact": true,
+          "minItems": 1,
+          "maxItems": 1
+        },
+        "bodyMatch": {
+          "items": [
+            {
+              "microvmId": "${vma3}"
+            }
+          ],
+          "nextToken": null
+        }
+      }
+    },
+    {
+      "name": "vms-token-other-filter",
+      "operation": "ListMicrovms",
+      "method": "GET",
+      "path": "/2025-09-09/microvms?imageIdentifier=${arnb}&imageVersion=${versionb}&nextToken=${vmToken}",
+      "expect": {
+        "status": 400,
+        "errorType": "ValidationException"
+      }
+    },
+    {
+      "name": "create-connector-a",
+      "operation": "CreateNetworkConnector",
+      "method": "POST",
+      "path": "/2026-04-04/network-connectors",
+      "body": {
+        "Name": "m80-conf-lists-conn-a",
+        "Configuration": {
+          "VpcEgressConfiguration": {
+            "SubnetIds": [
+              "subnet-00000000000000001"
+            ],
+            "SecurityGroupIds": [
+              "sg-00000000000000001"
+            ],
+            "AssociatedComputeResourceTypes": [
+              "MicroVm"
+            ],
+            "NetworkProtocol": "IPv4"
+          }
+        },
+        "ClientToken": "m80-conformance-lists-token-a-0001",
+        "OperatorRole": "arn:aws:iam::123456789012:role/m80-conformance-connector-operator"
+      },
+      "expect": {
+        "status": 202
+      },
+      "capture": {
+        "conna": "Id"
+      }
+    },
+    {
+      "name": "create-connector-b",
+      "operation": "CreateNetworkConnector",
+      "method": "POST",
+      "path": "/2026-04-04/network-connectors",
+      "body": {
+        "Name": "m80-conf-lists-conn-b",
+        "Configuration": {
+          "VpcEgressConfiguration": {
+            "SubnetIds": [
+              "subnet-00000000000000001"
+            ],
+            "SecurityGroupIds": [
+              "sg-00000000000000001"
+            ],
+            "AssociatedComputeResourceTypes": [
+              "MicroVm"
+            ],
+            "NetworkProtocol": "IPv4"
+          }
+        },
+        "ClientToken": "m80-conformance-lists-token-b-0001",
+        "OperatorRole": "arn:aws:iam::123456789012:role/m80-conformance-connector-operator"
+      },
+      "expect": {
+        "status": 202
+      },
+      "capture": {
+        "connb": "Id"
+      }
+    },
+    {
+      "name": "connector-active-a",
+      "operation": "GetNetworkConnector",
+      "method": "GET",
+      "path": "/2026-04-04/network-connectors/${conna}",
+      "expect": {
+        "status": 200
+      },
+      "until": {
+        "path": "State",
+        "equals": "ACTIVE",
+        "timeoutSec": 900,
+        "intervalSec": 5
+      }
+    },
+    {
+      "name": "connector-active-b",
+      "operation": "GetNetworkConnector",
+      "method": "GET",
+      "path": "/2026-04-04/network-connectors/${connb}",
+      "expect": {
+        "status": 200
+      },
+      "until": {
+        "path": "State",
+        "equals": "ACTIVE",
+        "timeoutSec": 900,
+        "intervalSec": 5
+      }
+    },
+    {
+      "name": "connectors-page-1",
+      "operation": "ListNetworkConnectors",
+      "method": "GET",
+      "path": "/2026-04-04/network-connectors?MaxItems=1",
+      "expect": {
+        "status": 200,
+        "itemShape": {
+          "path": "NetworkConnectors",
+          "required": [],
+          "minItems": 1,
+          "maxItems": 1
+        }
+      },
+      "capture": {
+        "connMarker": "NextMarker"
+      }
+    },
+    {
+      "name": "connectors-page-2",
+      "operation": "ListNetworkConnectors",
+      "method": "GET",
+      "path": "/2026-04-04/network-connectors?MaxItems=1&Marker=${connMarker}",
+      "expect": {
+        "status": 200,
+        "itemShape": {
+          "path": "NetworkConnectors",
+          "required": [],
+          "minItems": 1,
+          "maxItems": 1
+        }
+      }
+    },
+    {
+      "name": "connectors-marker-other-filter",
+      "operation": "ListNetworkConnectors",
+      "method": "GET",
+      "path": "/2026-04-04/network-connectors?MaxItems=1&State=ACTIVE&Marker=${connMarker}",
+      "expect": {
+        "status": 400,
         "errorType": "InvalidParameterValueException"
+      }
+    },
+    {
+      "name": "terminate-vma3",
+      "operation": "TerminateMicrovm",
+      "method": "DELETE",
+      "path": "/2025-09-09/microvms/${vma3}",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "terminate-vmb",
+      "operation": "TerminateMicrovm",
+      "method": "DELETE",
+      "path": "/2025-09-09/microvms/${vmb}",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "terminated-vma3",
+      "operation": "GetMicrovm",
+      "method": "GET",
+      "path": "/2025-09-09/microvms/${vma3}",
+      "expect": {
+        "status": 200
+      },
+      "until": {
+        "path": "state",
+        "equals": "TERMINATED",
+        "timeoutSec": 600,
+        "intervalSec": 5
+      }
+    },
+    {
+      "name": "terminated-vmb",
+      "operation": "GetMicrovm",
+      "method": "GET",
+      "path": "/2025-09-09/microvms/${vmb}",
+      "expect": {
+        "status": 200
+      },
+      "until": {
+        "path": "state",
+        "equals": "TERMINATED",
+        "timeoutSec": 600,
+        "intervalSec": 5
+      }
+    },
+    {
+      "name": "delete-connector-a",
+      "operation": "DeleteNetworkConnector",
+      "method": "DELETE",
+      "path": "/2026-04-04/network-connectors/${conna}",
+      "expect": {
+        "status": 202
+      }
+    },
+    {
+      "name": "delete-connector-b",
+      "operation": "DeleteNetworkConnector",
+      "method": "DELETE",
+      "path": "/2026-04-04/network-connectors/${connb}",
+      "expect": {
+        "status": 202
       }
     },
     {

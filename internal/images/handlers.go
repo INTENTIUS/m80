@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/intentius/m80/internal/api"
@@ -329,7 +330,9 @@ func (h *handlers) list(w http.ResponseWriter, r *http.Request) {
 			matched = append(matched, img)
 		}
 	}
-	page, next, perr := paging.Slice(q, paging.Standard, maxResultsLimit, "ListMicrovmImages|"+region+"|"+filter, matched)
+	page, next, perr := paging.Slice(q, paging.Standard, maxResultsLimit, "ListMicrovmImages|"+region+"|"+filter, matched,
+		// Images by name (list-sort-order).
+		func(img *Image) string { return img.Name })
 	if perr != nil {
 		perr.Write(w)
 		return
@@ -461,7 +464,9 @@ func (h *handlers) listVersions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	img := h.svc.Snapshot(live)
-	page, next, perr := paging.Slice(r.URL.Query(), paging.Standard, maxResultsLimit, "ListMicrovmImageVersions|"+img.Region+"|"+img.Name, img.Versions)
+	page, next, perr := paging.Slice(r.URL.Query(), paging.Standard, maxResultsLimit, "ListMicrovmImageVersions|"+img.Region+"|"+img.Name, img.Versions,
+		// Versions by version number, ascending (list-sort-order).
+		func(v *Version) string { return paging.NumString(v.Version) })
 	if perr != nil {
 		perr.Write(w)
 		return
@@ -577,7 +582,14 @@ func (h *handlers) listBuilds(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	scope := strings.Join([]string{"ListMicrovmImageBuilds", img.Region, img.Name, v.Version, arch, chipset, gen}, "|")
-	page, next, perr := paging.Slice(q, paging.Standard, maxResultsLimit, scope, matched)
+	page, next, perr := paging.Slice(q, paging.Standard, maxResultsLimit, scope, matched,
+		// Builds by creation time, then chipset generation newest first (the
+		// recorded order of a version's builds), then build id
+		// (list-sort-order).
+		func(b *Build) string {
+			gen, _ := strconv.ParseInt(b.ChipsetGeneration, 10, 64)
+			return paging.Num(b.CreatedAt.UnixNano()) + paging.Desc(gen) + b.BuildID
+		})
 	if perr != nil {
 		perr.Write(w)
 		return

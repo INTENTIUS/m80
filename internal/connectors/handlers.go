@@ -352,7 +352,9 @@ func (h *handlers) listVersions(w http.ResponseWriter, r *http.Request) {
 			matched = append(matched, n)
 		}
 	}
-	page, next, perr := paging.Slice(q, paging.Names{Max: "MaxItems", Token: "Marker"}, 100, "ListNetworkConnectorVersions|"+region+"|"+snap.ID+"|"+state, matched)
+	page, next, perr := paging.Slice(q, paging.Names{Max: "MaxItems", Token: "Marker"}, 100, "ListNetworkConnectorVersions|"+region+"|"+snap.ID+"|"+state, matched,
+		// Versions by number, ascending (list-sort-order).
+		paging.Num)
 	if perr != nil {
 		if perr.Kind == paging.BadToken {
 			invalidParameter(w, perr.Message)
@@ -390,7 +392,9 @@ func (h *handlers) list(w http.ResponseWriter, r *http.Request) {
 			matched = append(matched, c)
 		}
 	}
-	page, next, perr := paging.Slice(q, paging.Names{Max: "MaxItems", Token: "Marker"}, 100, "ListNetworkConnectors|"+region+"|"+state, matched)
+	page, next, perr := paging.Slice(q, paging.Names{Max: "MaxItems", Token: "Marker"}, 100, "ListNetworkConnectors|"+region+"|"+state, matched,
+		// Connectors by name, then id (list-sort-order).
+		func(c Connector) string { return c.Name + "\x00" + c.ID })
 	if perr != nil {
 		if perr.Kind == paging.BadToken {
 			// UNRECORDED: list-bad-marker — follow-the-model

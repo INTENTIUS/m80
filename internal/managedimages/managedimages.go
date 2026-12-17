@@ -14,6 +14,7 @@ package managedimages
 
 import (
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/intentius/m80/internal/api"
@@ -137,7 +138,9 @@ func Names() []string {
 func Register(srv *api.Server) {
 	srv.Register("ListManagedMicrovmImages", func(w http.ResponseWriter, r *http.Request) {
 		region := api.RegionFromRequest(r)
-		page, next, perr := paging.Slice(r.URL.Query(), paging.Standard, maxResults, "ListManagedMicrovmImages|"+region, catalog)
+		page, next, perr := paging.Slice(r.URL.Query(), paging.Standard, maxResults, "ListManagedMicrovmImages|"+region, catalog,
+			// Managed images by name (list-sort-order).
+			func(img image) string { return img.Name })
 		if perr != nil {
 			perr.Write(w)
 			return
@@ -183,7 +186,13 @@ func Register(srv *api.Server) {
 			return
 		}
 
-		page, next, perr := paging.Slice(r.URL.Query(), paging.Standard, maxResults, "ListManagedMicrovmImageVersions|"+region+"|"+found.Name, found.Versions)
+		page, next, perr := paging.Slice(r.URL.Query(), paging.Standard, maxResults, "ListManagedMicrovmImageVersions|"+region+"|"+found.Name, found.Versions,
+			// Versions newest first, as the live service listed them
+			// (list-sort-order).
+			func(v version) string {
+				n, _ := strconv.ParseInt(v.Version, 10, 64)
+				return paging.Desc(n)
+			})
 		if perr != nil {
 			perr.Write(w)
 			return

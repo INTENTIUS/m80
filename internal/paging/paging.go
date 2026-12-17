@@ -8,8 +8,10 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
+	"math"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -68,10 +70,19 @@ func Enum(q url.Values, name string, allowed ...string) (string, *Error) {
 func lowerFirst(s string) string { return strings.ToLower(s[:1]) + s[1:] }
 
 // Slice returns the requested page of items and the token for the next one,
-// or "" when none remains. scope names the query the token belongs to: the
-// operation, its path identifiers and every filter value. A token minted for
-// another scope is refused. Without maxResults every item comes back.
-func Slice[T any](q url.Values, n Names, maxLimit int, scope string, items []T) ([]T, string, *Error) {
+// or "" when none remains. Items are put in key order, where key is unique per
+// item and never changes, so a token holding the last key returned resumes
+// after it however the list changed between calls: an item present on both
+// calls is neither skipped nor repeated. scope names the query the token
+// belongs to: the operation, its path identifiers and every filter value. A
+// token minted for another scope is refused. Without maxResults every item
+// comes back.
+func Slice[T any](q url.Values, n Names, maxLimit int, scope string, items []T, key func(T) string) ([]T, string, *Error) {
+	// UNRECORDED: list-sort-order — extrapolate
+	// The order of a List was never recorded. m80 orders each by a stable
+	// key unique to the item, which the caller names beside the call: name
+	// for named resources, creation time then id for the rest, version
+	// number for versions. Paging is then deterministic.
 	// UNRECORDED: list-default-page — omit
 	// With no maxResults the service's default page size was never recorded.
 	// m80 returns every item rather than invent a size a client would page by.
@@ -91,22 +102,62 @@ func Slice[T any](q url.Values, n Names, maxLimit int, scope string, items []T) 
 		}
 		limit = v
 	}
-	start := 0
+	after, resume := "", false
 	if q.Has(n.Token) {
 		var ok bool
-		if start, ok = decode(q.Get(n.Token), scope); !ok || start > len(items) {
+		if after, ok = decode(q.Get(n.Token), scope); !ok {
 			// UNRECORDED: list-bad-token — extrapolate
 			// The model gives a malformed or stale token ValidationException,
-			// and the message wording was never recorded.
+			// and the message wording was never recorded. m80 refuses a token
+			// it did not issue, or one issued for a different operation,
+			// path or filter. A token never goes stale: it holds the last key
+			// returned, so the item it names may be deleted and the next page
+			// still starts after it.
 			return nil, "", &Error{BadToken, "Invalid " + lowerFirst(n.Token) + ": it is malformed, or was issued for a different request"}
 		}
+		resume = true
 	}
-	end := start + limit
-	if end >= len(items) {
-		return items[start:], "", nil
+	keyed := make([]keyedItem[T], len(items))
+	for i, it := range items {
+		keyed[i] = keyedItem[T]{key(it), it}
 	}
-	return items[start:end], encode(end, scope), nil
+	sort.SliceStable(keyed, func(i, j int) bool { return keyed[i].key < keyed[j].key })
+	if resume {
+		keyed = keyed[sort.Search(len(keyed), func(i int) bool { return keyed[i].key > after }):]
+	}
+	more := len(keyed) > limit
+	if more {
+		keyed = keyed[:limit]
+	}
+	page := make([]T, len(keyed))
+	for i, k := range keyed {
+		page[i] = k.item
+	}
+	if !more {
+		return page, "", nil
+	}
+	return page, encode(keyed[len(keyed)-1].key, scope), nil
 }
+
+type keyedItem[T any] struct {
+	key  string
+	item T
+}
+
+// Num renders a non-negative number as a key part that sorts numerically.
+func Num(n int64) string { return fmt.Sprintf("%020d", n) }
+
+// NumString is Num for a decimal string such as an image version. A string
+// that is not a number sorts after every number, by its text.
+func NumString(s string) string {
+	if n, err := strconv.ParseInt(s, 10, 64); err == nil && n >= 0 {
+		return Num(n)
+	}
+	return "~" + s
+}
+
+// Desc renders a non-negative number as a key part that sorts newest first.
+func Desc(n int64) string { return Num(math.MaxInt64 - n) }
 
 func rangeError(raw, name, bound string) *Error {
 	return &Error{BadRange, fmt.Sprintf(
@@ -114,7 +165,7 @@ func rangeError(raw, name, bound string) *Error {
 		raw, lowerFirst(name), bound)}
 }
 
-// A token is the base64 of "offset.hash", the hash being the start of a
+// A token is the base64 of "hash.lastKey", the hash being the start of a
 // SHA-256 of the scope. Opaque to a client, and enough to refuse a token
 // replayed against other filters.
 func hash(scope string) string {
@@ -122,24 +173,20 @@ func hash(scope string) string {
 	return hex.EncodeToString(sum[:6])
 }
 
-func encode(offset int, scope string) string {
-	return base64.RawURLEncoding.EncodeToString([]byte(strconv.Itoa(offset) + "." + hash(scope)))
+func encode(lastKey, scope string) string {
+	return base64.RawURLEncoding.EncodeToString([]byte(hash(scope) + "." + lastKey))
 }
 
-func decode(token, scope string) (int, bool) {
+func decode(token, scope string) (string, bool) {
 	raw, err := base64.RawURLEncoding.DecodeString(token)
 	if err != nil {
-		return 0, false
+		return "", false
 	}
-	off, h, ok := strings.Cut(string(raw), ".")
+	h, key, ok := strings.Cut(string(raw), ".")
 	if !ok || h != hash(scope) {
-		return 0, false
+		return "", false
 	}
-	n, err := strconv.Atoi(off)
-	if err != nil || n < 0 {
-		return 0, false
-	}
-	return n, true
+	return key, true
 }
 
 // Next renders the token member of a response: the token, or an explicit null
