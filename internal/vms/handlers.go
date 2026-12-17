@@ -106,13 +106,19 @@ func (h *handlers) mutable(w http.ResponseWriter, r *http.Request) (*VM, bool) {
 	if !ok {
 		return nil, false
 	}
-	if snap := h.svc.Snapshot(vm); snap.Terminal() {
-		api.WriteError(w, http.StatusBadRequest, "ValidationException", map[string]any{
-			"message": "The MicroVM " + vm.ID + " has been terminated and its state cannot be changed.",
-		})
-		return nil, false
-	}
 	return vm, true
+}
+
+// refuseTerminated answers the recorded 400 when Suspend or Resume found the
+// VM terminated, which they check under the same lock as the change.
+func refuseTerminated(w http.ResponseWriter, vm *VM, err error) bool {
+	if err == nil {
+		return false
+	}
+	api.WriteError(w, http.StatusBadRequest, "ValidationException", map[string]any{
+		"message": "The MicroVM " + vm.ID + " has been terminated and its state cannot be changed.",
+	})
+	return true
 }
 
 // Recorded: 200 with an empty object, not the VM. All three mutations answer
@@ -126,7 +132,9 @@ func (h *handlers) suspend(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	h.svc.Suspend(vm)
+	if refuseTerminated(w, vm, h.svc.Suspend(vm)) {
+		return
+	}
 	writeAccepted(w)
 }
 
@@ -135,7 +143,9 @@ func (h *handlers) resume(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	h.svc.Resume(vm)
+	if refuseTerminated(w, vm, h.svc.Resume(vm)) {
+		return
+	}
 	writeAccepted(w)
 }
 

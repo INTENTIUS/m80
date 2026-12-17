@@ -14,6 +14,7 @@
 package vms
 
 import (
+	"errors"
 	"net"
 	"strings"
 	"sync"
@@ -314,13 +315,21 @@ func (s *Service) RunWithin(region string, spec Spec, quota Quota) (*VM, error) 
 // between inventing an error type and being idempotent, idempotent is the
 // safer guess for a consumer whose reconcile loop may re-issue the call.
 // PENDING is allowed through for the same reason.
-func (s *Service) Suspend(vm *VM) {
+//
+// A terminated VM is refused with ErrTerminated, checked under the same lock
+// as the change, so a terminate landing between a check and the call cannot
+// be undone.
+func (s *Service) Suspend(vm *VM) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if vm.Terminal() {
+		return ErrTerminated
+	}
 	switch vm.State {
 	case StatePending, StateRunning:
 		s.beginSuspendLocked(vm)
 	}
+	return nil
 }
 
 // Resume returns a suspended VM to RUNNING with no state in between.
@@ -332,13 +341,50 @@ func (s *Service) Suspend(vm *VM) {
 //
 // A VM still in SUSPENDING resumes too: its pending transition finds a
 // changed stateSeq and does nothing.
-func (s *Service) Resume(vm *VM) {
+//
+// A terminated VM is refused with ErrTerminated, as Suspend refuses it.
+func (s *Service) Resume(vm *VM) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if vm.Terminal() {
+		return ErrTerminated
+	}
 	switch vm.State {
 	case StateSuspending, StateSuspended:
 		s.enterRunningLocked(vm)
 	}
+	return nil
+}
+
+// ErrTerminated is Suspend's and Resume's refusal of a terminated VM.
+var ErrTerminated = errors.New("microvm is terminated")
+
+// Admit decides whether endpoint traffic reaches a VM, and records it, under
+// one acquisition of the lock. A RUNNING VM is admitted; a SUSPENDED one is
+// woken first when its idle policy enables auto-resume; anything else is
+// unavailable. Reading the state and then waking or recording in separate
+// calls let a suspend or terminate land in between, recording traffic on a
+// VM that was no longer serving it.
+func (s *Service) Admit(region, id string) (marker uint64, ok bool) {
+	vm, found := s.Get(region, id)
+	if !found {
+		return 0, false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	switch vm.State {
+	case StateRunning:
+	case StateSuspended:
+		if vm.IdlePolicy == nil || !vm.IdlePolicy.AutoResumeEnabled {
+			return 0, false
+		}
+		s.enterRunningLocked(vm)
+	default:
+		return 0, false
+	}
+	vm.LastActivity = s.clock.Now()
+	vm.Marker++
+	return vm.Marker, true
 }
 
 // Touch records endpoint traffic: it bumps the state marker and resets the
