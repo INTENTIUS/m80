@@ -23,8 +23,11 @@ type Resource interface {
 	// Tags returns the resource's tags, or false when the ARN names nothing
 	// in this region.
 	Tags(region, arn string) (map[string]string, bool)
-	// SetTags replaces them, reporting whether the resource existed.
-	SetTags(region, arn string, tags map[string]string) bool
+	// UpdateTags hands the resource's current tags to update and stores
+	// what it returns, under the owner's lock, so a read-modify-write
+	// cannot interleave with another. It reports false when the resource is
+	// gone, including gone since it was looked up.
+	UpdateTags(region, arn string, update func(map[string]string) map[string]string) bool
 }
 
 // Model constraints on a tag.
@@ -45,10 +48,10 @@ func (g registry) get(region, arn string) (map[string]string, bool) {
 	return nil, false
 }
 
-func (g registry) set(region, arn string, t map[string]string) bool {
+func (g registry) update(region, arn string, update func(map[string]string) map[string]string) bool {
 	for _, r := range g.resources {
 		if _, ok := r.Tags(region, arn); ok {
-			return r.SetTags(region, arn, t)
+			return r.UpdateTags(region, arn, update)
 		}
 	}
 	return false
@@ -65,16 +68,6 @@ func tagKeys(r *http.Request) []string {
 				out = append(out, k)
 			}
 		}
-	}
-	return out
-}
-
-// copyTags returns a copy, so a caller cannot mutate a resource's tag map by
-// holding onto what it was handed.
-func copyTags(in map[string]string) map[string]string {
-	out := make(map[string]string, len(in))
-	for k, v := range in {
-		out[k] = v
 	}
 	return out
 }

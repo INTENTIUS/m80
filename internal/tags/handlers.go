@@ -82,19 +82,19 @@ func (h *handlers) tag(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	existing, ok := h.reg.get(region, arn)
-	if !ok {
+	// Tagging merges rather than replaces: TagResource adds and overwrites the
+	// keys it names and leaves the rest alone, which is what UntagResource
+	// exists for. The merge runs under the owner's lock.
+	merged := h.reg.update(region, arn, func(tags map[string]string) map[string]string {
+		for k, v := range req.Tags {
+			tags[k] = v
+		}
+		return tags
+	})
+	if !merged {
 		notFound(w, arn)
 		return
 	}
-	// Tagging merges rather than replaces: TagResource adds and overwrites the
-	// keys it names and leaves the rest alone, which is what UntagResource
-	// exists for.
-	merged := copyTags(existing)
-	for k, v := range req.Tags {
-		merged[k] = v
-	}
-	h.reg.set(region, arn, merged)
 
 	// Recorded: 204 with an empty body. The fixture for this step is a
 	// zero-byte file, which is what no content looks like on disk.
@@ -110,18 +110,18 @@ func (h *handlers) untag(w http.ResponseWriter, r *http.Request) {
 		invalidParameter(w, "TagKeys is a required field")
 		return
 	}
-	existing, ok := h.reg.get(region, arn)
-	if !ok {
+	// Removing a key that is not there is not an error: untag is idempotent,
+	// which is what a reconciler converging on a desired tag set needs.
+	removed := h.reg.update(region, arn, func(tags map[string]string) map[string]string {
+		for _, k := range keys {
+			delete(tags, k)
+		}
+		return tags
+	})
+	if !removed {
 		notFound(w, arn)
 		return
 	}
-	remaining := copyTags(existing)
-	// Removing a key that is not there is not an error: untag is idempotent,
-	// which is what a reconciler converging on a desired tag set needs.
-	for _, k := range keys {
-		delete(remaining, k)
-	}
-	h.reg.set(region, arn, remaining)
 
 	w.WriteHeader(http.StatusNoContent)
 }

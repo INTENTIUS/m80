@@ -648,13 +648,24 @@ func copyTags(in map[string]string) map[string]string {
 }
 
 func (s *Service) SetTags(region, arn string, tags map[string]string) bool {
+	return s.UpdateTags(region, arn, func(map[string]string) map[string]string { return tags })
+}
+
+// UpdateTags reads, changes and writes an image's tags under one acquisition
+// of the lock, so two concurrent TagResource calls cannot each write back a
+// map missing the other's keys. An image removed between the lookup and the
+// lock reports false, as a miss.
+func (s *Service) UpdateTags(region, arn string, update func(map[string]string) map[string]string) bool {
 	img, ok := s.Get(region, arn)
 	if !ok || !strings.Contains(arn, ":microvm-image:") {
 		return false
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	img.Tags = tags
+	if current, still := s.Get(region, arn); !still || current != img {
+		return false
+	}
+	img.Tags = update(copyTags(img.Tags))
 	return true
 }
 

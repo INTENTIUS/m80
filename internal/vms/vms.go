@@ -658,6 +658,12 @@ func copyTags(in map[string]string) map[string]string {
 }
 
 func (s *Service) SetTags(region, arn string, tags map[string]string) bool {
+	return s.UpdateTags(region, arn, func(map[string]string) map[string]string { return tags })
+}
+
+// UpdateTags reads, changes and writes a VM's tags under one acquisition of
+// the lock, so concurrent TagResource calls cannot lose each other's keys.
+func (s *Service) UpdateTags(region, arn string, update func(map[string]string) map[string]string) bool {
 	id, ok := vmIDFromARN(arn)
 	if !ok {
 		return false
@@ -668,7 +674,7 @@ func (s *Service) SetTags(region, arn string, tags map[string]string) bool {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	vm.Tags = tags
+	vm.Tags = update(copyTags(vm.Tags))
 	return true
 }
 

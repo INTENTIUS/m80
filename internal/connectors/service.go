@@ -324,6 +324,14 @@ func copyTags(in map[string]string) map[string]string {
 }
 
 func (s *Service) SetTags(region, arn string, tags map[string]string) bool {
+	return s.UpdateTags(region, arn, func(map[string]string) map[string]string { return tags })
+}
+
+// UpdateTags reads, changes and writes a connector's tags under one
+// acquisition of the lock, so concurrent TagResource calls cannot lose each
+// other's keys. A connector removed between the lookup and the lock reports
+// false, as a miss.
+func (s *Service) UpdateTags(region, arn string, update func(map[string]string) map[string]string) bool {
 	if !strings.Contains(arn, ":network-connector:") {
 		return false
 	}
@@ -333,6 +341,9 @@ func (s *Service) SetTags(region, arn string, tags map[string]string) bool {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	conn.Tags = tags
+	if current, still := s.Get(region, arn); !still || current != conn {
+		return false
+	}
+	conn.Tags = update(copyTags(conn.Tags))
 	return true
 }

@@ -38,11 +38,15 @@ func (s *stubResource) Tags(reg, arn string) (map[string]string, bool) {
 	return s.tags, true
 }
 
-func (s *stubResource) SetTags(reg, arn string, t map[string]string) bool {
+func (s *stubResource) UpdateTags(reg, arn string, update func(map[string]string) map[string]string) bool {
 	if reg != region || arn != s.arn {
 		return false
 	}
-	s.tags = t
+	cp := map[string]string{}
+	for k, v := range s.tags {
+		cp[k] = v
+	}
+	s.tags = update(cp)
 	return true
 }
 
