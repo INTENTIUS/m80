@@ -194,7 +194,12 @@ func (s *Service) RunOn(region, identifier, version string, launch func(arn, ver
 	}
 	if version == "" {
 		version = *img.LatestActive
-	} else if version != *img.LatestActive && !img.runnableLocked(version) {
+		// LatestActive is kept to a runnable version, so this holds; it is
+		// checked anyway rather than trusted.
+		if !img.runnableLocked(version) {
+			return false, false
+		}
+	} else if !img.runnableLocked(version) {
 		return true, false
 	}
 	memory := img.MemoryMiB
@@ -211,6 +216,26 @@ func (s *Service) RunOn(region, identifier, version string, launch func(arn, ver
 func (img *Image) runnableLocked(version string) bool {
 	v, ok := img.Version(version)
 	return ok && v.State == BuildSuccessful && !v.Deleting
+}
+
+// recomputeLatestLocked points LatestActive and LatestFailed at the newest
+// version, in mint order, that built or failed and is not draining. Called
+// whenever a build settles or a version starts draining or goes, so a run
+// can never resolve to a version that is on its way out.
+func (img *Image) recomputeLatestLocked() {
+	img.LatestActive, img.LatestFailed = nil, nil
+	for _, v := range img.Versions {
+		if v.Deleting {
+			continue
+		}
+		name := v.Version
+		switch v.State {
+		case BuildSuccessful:
+			img.LatestActive = &name
+		case BuildFailed:
+			img.LatestFailed = &name
+		}
+	}
 }
 
 // List returns images sorted by name, so responses are stable across calls.
@@ -235,6 +260,7 @@ var (
 	ErrImageUpdating   = errors.New("image is updating")
 	ErrVersionNotFound = errors.New("version not found")
 	ErrImageInUse      = errors.New("image has running microvms")
+	ErrImageDeleting   = errors.New("image is deleting")
 )
 
 // Create mints an image and its first version, then starts the build. The
@@ -280,10 +306,26 @@ func (s *Service) Create(region, name string, spec Spec) (*Image, error) {
 // Update is a full replace that mints a new version, recorded: the PUT moves
 // the image through UPDATING and a rebuild appears as 2.0. It returns the
 // image as it stands after the update, for the response.
-func (s *Service) Update(img *Image, spec Spec) *Image {
+//
+// A DELETING image is refused with ErrImageDeleting: updating it would turn
+// it UPDATING while its removal is already scheduled. An update mints a
+// build, so it counts against the snapshot-create cap exactly as a create
+// does, checked under the same lock.
+func (s *Service) Update(img *Image, spec Spec) (*Image, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if img.State == StateDeleting {
+		return nil, ErrImageDeleting
+	}
+	// UNRECORDED: update-snapshot-cap — extrapolate
+	// Whether an update's rebuild counts against the concurrent snapshot
+	// cap was never observed. It is the same build a create starts, so it
+	// counts, and is refused with the create path's throttle.
+	if q := s.SnapshotQuota; q != nil && !q.AllowSnapshotCreate(s.buildsInFlightLocked(img.Region)) {
+		return nil, ErrSnapshotQuota
+	}
 	now := s.clock.Now()
+	img.stateSeq++
 	img.State = StateUpdating
 	img.UpdatedAt = now
 	img.Description = spec.Description
@@ -296,7 +338,7 @@ func (s *Service) Update(img *Image, spec Spec) *Image {
 	v := s.mintVersionLocked(img, nextVersion(img.LatestVersion), spec)
 	img.LatestVersion = v.Version
 	s.startBuildLocked(img, v, StateUpdated)
-	return img.clone()
+	return img.clone(), nil
 }
 
 // Spec is the mutable half of an image, shared by create and update.
@@ -381,6 +423,7 @@ func buildArchitectures(requested []string) []string {
 // under the real clock, so each takes s.mu for itself.
 func (s *Service) startBuildLocked(img *Image, v *Version, settledState string) {
 	fail := s.takeFailFlagLocked(img.Name)
+	seq := img.stateSeq
 
 	s.clock.After(s.BuildDelay, func() {
 		s.mu.Lock()
@@ -403,22 +446,24 @@ func (s *Service) startBuildLocked(img *Image, v *Version, settledState string) 
 					reason := "build failed by m80 failure injection"
 					b.StateReason = &reason
 				}
-				failed := v.Version
-				img.LatestFailed = &failed
 			} else {
 				v.State = BuildSuccessful
 				for _, b := range v.Builds {
 					b.State = BuildSuccessful
 				}
-				active := v.Version
-				img.LatestActive = &active
 			}
+			img.recomputeLatestLocked()
 
 			// The image settles one hop after its version does, which is why
 			// a poll on the image sees CREATED only after the build lands.
+			// Only if nothing has changed the image's state since this build
+			// was armed: a delete or a newer update in between owns it now.
 			s.clock.After(s.BuildDelay, func() {
 				s.mu.Lock()
 				defer s.mu.Unlock()
+				if img.stateSeq != seq {
+					return
+				}
 				img.State = settledState
 				img.UpdatedAt = s.clock.Now()
 			})
@@ -488,18 +533,27 @@ func (s *Service) SetVersionStatus(img *Image, version string, status *string) (
 // response says DELETING and the version lingers. A version still building
 // is refused with ErrImageBuilding and its state, so the check and the
 // mark happen under one acquisition of the lock.
-func (s *Service) DeleteVersion(img *Image, version string) (state string, err error) {
+//
+// inUse reports whether a VM still runs this version, asked under the images
+// lock for the same reason as Delete's; a version in use is refused with
+// ErrImageInUse. Marking a version draining moves LatestActive off it, so no
+// run resolves to it from then on.
+func (s *Service) DeleteVersion(img *Image, version string, inUse func() bool) (state string, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	v, ok := img.Version(version)
 	if !ok {
 		return "", ErrVersionNotFound
 	}
+	if inUse != nil && inUse() {
+		return v.State, ErrImageInUse
+	}
 	if v.State == BuildPending || v.State == BuildInProgress {
 		return v.State, ErrImageBuilding
 	}
 	v.Deleting = true
 	v.UpdatedAt = s.clock.Now()
+	img.recomputeLatestLocked()
 	s.clock.After(s.BuildDelay, func() {
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -510,6 +564,7 @@ func (s *Service) DeleteVersion(img *Image, version string) (state string, err e
 			}
 		}
 		img.Versions = remaining
+		img.recomputeLatestLocked()
 	})
 	return v.State, nil
 }
@@ -533,6 +588,7 @@ func (s *Service) Delete(img *Image, inUse func() bool) (state string, err error
 	if img.Building() {
 		return img.State, ErrImageBuilding
 	}
+	img.stateSeq++
 	img.State = StateDeleting
 	img.UpdatedAt = s.clock.Now()
 	s.clock.After(s.BuildDelay, func() {

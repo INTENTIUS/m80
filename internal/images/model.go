@@ -130,6 +130,13 @@ type Image struct {
 	LatestFailed  *string
 
 	Versions []*Version
+
+	// stateSeq is bumped by every change of State a caller asks for —
+	// create, update, delete. A build captures it when armed, and its image
+	// settle does nothing if it no longer matches: the settle is a stale
+	// echo of an earlier state, and writing CREATED over DELETING, or over
+	// the UPDATING of a newer build, would resurrect what the caller ended.
+	stateSeq uint64
 }
 
 func imageARN(region, name string) string {

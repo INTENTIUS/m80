@@ -24,7 +24,8 @@ const (
 
 type fakeVMs struct{ running bool }
 
-func (f fakeVMs) HasRunningVMs(string, string) bool { return f.running }
+func (f fakeVMs) HasRunningVMs(string, string) bool           { return f.running }
+func (f fakeVMs) HasRunningVMsOn(string, string, string) bool { return f.running }
 
 type harness struct {
 	srv *api.Server

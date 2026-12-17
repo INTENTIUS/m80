@@ -456,11 +456,17 @@ func (s *Service) Terminate(vm *VM) {
 // HasRunningVMs implements the images package's VMChecker: an image cannot be
 // deleted while anything is running off it.
 func (s *Service) HasRunningVMs(region, imageArn string) bool {
+	return s.HasRunningVMsOn(region, imageArn, "")
+}
+
+// HasRunningVMsOn is HasRunningVMs for one version of the image; an empty
+// version means any.
+func (s *Service) HasRunningVMsOn(region, imageArn, version string) bool {
 	vms := s.List(region)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, vm := range vms {
-		if vm.ImageArn != imageArn {
+		if vm.ImageArn != imageArn || (version != "" && vm.ImageVersion != version) {
 			continue
 		}
 		if !vm.Terminal() {

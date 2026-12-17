@@ -26,7 +26,7 @@ In order. The first that applies, wins.
 
 ## Where it has come up
 
-Eighteen places. Each is marked in the source with `UNRECORDED: <id> — <disposition>` at the line that decides, and `internal/unrecorded_test.go` fails if this table and those markers disagree.
+Twenty-one places. Each is marked in the source with `UNRECORDED: <id> — <disposition>` at the line that decides, and `internal/unrecorded_test.go` fails if this table and those markers disagree.
 
 | Id | Situation | Disposition | What m80 does |
 |----|-----------|-------------|----------------|
@@ -48,6 +48,9 @@ Eighteen places. Each is marked in the source with `UNRECORDED: <id> — <dispos
 | `build-pending-visible` | Whether a build's `PENDING` state is observable | follow-the-model | Goes through it for one build delay before `IN_PROGRESS`. Never sampled at a five-second poll; it is in `BuildState` and `MicrovmImageVersionState` |
 | `x86-build-chipset` | `chipset` and `chipsetGeneration` on an `X86_64` build | reuse-recorded | The recorded `ARM_64` pair with only `architecture` changed: `GRAVITON`, the only value in the model's `Chipset` enum, at generations `4` then `3`. A request naming several architectures gets a pair per architecture, in request order |
 | `cpu-architecture-invalid` | A `cpuConfigurations` entry whose `architecture` is missing or outside the model's enum | extrapolate | `400 ValidationException` in the recorded enum-violation form, at `cpuConfigurations.N.member.architecture` (1-indexed), counted with the request's other member failures. The service's own wording for a list member was never recorded |
+| `update-deleting-image` | `UpdateMicrovmImage` on an image that is `DELETING` | extrapolate | 400 `ValidationException`, `Cannot update MicroVM image in its current state: DELETING`, in the recorded form of a delete the image's state does not allow. Accepting it would turn a draining image `UPDATING` |
+| `update-snapshot-cap` | `UpdateMicrovmImage` with the concurrent snapshot-create cap reached | extrapolate | Refused with the create path's throttle. An update mints a build as a create does, so it counts against the same cap |
+| `version-delete-running-vms` | `DeleteMicrovmImageVersion` on a version VMs still run | reuse-recorded | 400 with the recorded image-delete message, `Cannot delete microvm image with running microvms.` Other versions of the image can still be deleted |
 
 ## What to do with this list
 

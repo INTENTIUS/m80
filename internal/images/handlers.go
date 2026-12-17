@@ -19,11 +19,14 @@ import (
 // real one the nil checker means no VMs exist.
 type VMChecker interface {
 	HasRunningVMs(region, imageArn string) bool
+	// HasRunningVMsOn is HasRunningVMs for one version of the image.
+	HasRunningVMsOn(region, imageArn, version string) bool
 }
 
 type noVMs struct{}
 
-func (noVMs) HasRunningVMs(string, string) bool { return false }
+func (noVMs) HasRunningVMs(string, string) bool           { return false }
+func (noVMs) HasRunningVMsOn(string, string, string) bool { return false }
 
 // Register wires every image, version, and build operation.
 func Register(srv *api.Server, svc *Service, vms VMChecker) {
@@ -316,7 +319,7 @@ func (h *handlers) update(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	snap := h.svc.Update(img, Spec{
+	snap, err := h.svc.Update(img, Spec{
 		BaseImageArn:     *req.BaseImageArn,
 		BuildRoleArn:     *req.BuildRoleArn,
 		CodeURI:          req.CodeArtifact.URI,
@@ -324,6 +327,21 @@ func (h *handlers) update(w http.ResponseWriter, r *http.Request) {
 		MemoryMiB:        memory,
 		CPUArchitectures: archs,
 	})
+	switch err {
+	case nil:
+	case ErrImageDeleting:
+		// UNRECORDED: update-deleting-image — extrapolate
+		// An update to an image already draining was never recorded. It is
+		// refused in the form recorded for a delete the image's state does
+		// not allow, naming the operation that was asked for.
+		badRequest(w, "Cannot update MicroVM image in its current state: "+StateDeleting)
+		return
+	case ErrSnapshotQuota:
+		limits.WriteSnapshotThrottle(w, 5)
+		return
+	default:
+		panic("images: unexpected update error: " + err.Error())
+	}
 	api.WriteJSON(w, http.StatusOK, detail(snap))
 }
 
@@ -459,8 +477,17 @@ func (h *handlers) deleteVersion(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	switch state, err := h.svc.DeleteVersion(live, v.Version); err {
+	arn := imageARN(region, snap.Name)
+	inUse := func() bool { return h.vms.HasRunningVMsOn(region, arn, v.Version) }
+	switch state, err := h.svc.DeleteVersion(live, v.Version, inUse); err {
 	case nil:
+	case ErrImageInUse:
+		// UNRECORDED: version-delete-running-vms — reuse-recorded
+		// Deleting a version VMs still run was never recorded. It is refused
+		// with the recorded image-delete message, for the same reason: the
+		// VMs would outlive what they run.
+		badRequest(w, "Cannot delete microvm image with running microvms.")
+		return
 	case ErrImageBuilding:
 		badRequest(w, "Cannot delete MicroVM image in its current state: "+state)
 		return

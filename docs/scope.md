@@ -50,7 +50,7 @@ Under this rule, `servicequotas:GetServiceQuota` is not served. The operator's q
 
 ## When neither a recording nor the model decides
 
-Some requests reach neither: the model permits them and nothing was ever recorded doing them. m80 has a stated rule for those, and a list of the eighteen places it has had to use it — see [when m80 has not seen it](unrecorded.md). The short version is that m80 will omit, reuse or refuse before it invents, because a wrong invented value is the one kind of answer a consumer cannot recover from.
+Some requests reach neither: the model permits them and nothing was ever recorded doing them. m80 has a stated rule for those, and a list of the twenty-one places it has had to use it — see [when m80 has not seen it](unrecorded.md). The short version is that m80 will omit, reuse or refuse before it invents, because a wrong invented value is the one kind of answer a consumer cannot recover from.
 
 ## Fidelity anchors
 
