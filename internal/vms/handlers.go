@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/intentius/m80/internal/api"
+	"github.com/intentius/m80/internal/paging"
 )
 
 // ImageResolver is what vms needs from images. An interface so the two
@@ -88,11 +89,30 @@ func (h *handlers) get(w http.ResponseWriter, r *http.Request) {
 
 func (h *handlers) list(w http.ResponseWriter, r *http.Request) {
 	region := api.RegionFromRequest(r)
-	items := make([]any, 0)
+	q := r.URL.Query()
+	image, version := q.Get("imageIdentifier"), q.Get("imageVersion")
+	var matched []VM
 	for _, vm := range h.svc.Snapshots(region) {
+		// UNRECORDED: list-vm-image-filter — follow-the-model
+		// The model's filters list "only MicroVMs running the specified
+		// image" and version. m80 takes the image as an ARN or a bare name,
+		// as every other image identifier is taken, and answers an image
+		// that does not exist with an empty list rather than the not-found
+		// the model lists for the operation.
+		if (image == "" || imageName(vm.ImageArn) == imageName(image)) && (version == "" || vm.ImageVersion == version) {
+			matched = append(matched, vm)
+		}
+	}
+	page, next, perr := paging.Slice(q, paging.Standard, 50, "ListMicrovms|"+region+"|"+image+"|"+version, matched)
+	if perr != nil {
+		perr.Write(w)
+		return
+	}
+	items := make([]any, 0, len(page))
+	for _, vm := range page {
 		items = append(items, listItem(vm))
 	}
-	api.WriteJSON(w, http.StatusOK, map[string]any{"items": items, "nextToken": nil})
+	api.WriteJSON(w, http.StatusOK, map[string]any{"items": items, "nextToken": paging.Next(next)})
 }
 
 // mutable resolves the VM and rejects the case the recording pinned down:
@@ -270,4 +290,13 @@ func newUUID() string {
 	b[8] = (b[8] & 0x3f) | 0x80
 	h := hex.EncodeToString(b[:])
 	return strings.Join([]string{h[0:8], h[8:12], h[12:16], h[16:20], h[20:32]}, "-")
+}
+
+// imageName is the resource name of an image ARN, or the input when it is a
+// bare name.
+func imageName(identifier string) string {
+	if i := strings.LastIndex(identifier, ":microvm-image:"); i >= 0 {
+		return identifier[i+len(":microvm-image:"):]
+	}
+	return identifier
 }
