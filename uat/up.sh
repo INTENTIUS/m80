@@ -39,7 +39,7 @@ if [ "${CLUSTER}" != "m80-uat" ]; then
     exit 1
 fi
 NS="${NS:-kube-microvm}"
-M80_IMAGE="${M80_IMAGE:-ghcr.io/intentius/m80:v0.4.3}"
+M80_IMAGE="${M80_IMAGE:-ghcr.io/intentius/m80:v0.5.0}"
 CHART_VERSION="${CHART_VERSION:-1.0.12}"
 REGION="${REGION:-us-east-1}"
 # m80 defaults to the account memory ceiling recorded from a fresh AWS account:
