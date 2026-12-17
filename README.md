@@ -60,7 +60,7 @@ Nothing else like it exists. Verified 2026-07-29 across moto, LocalStack (archiv
 
 ## Development
 
-Go 1.25, [just](https://github.com/casey/just) as the task runner. `just` lists the recipes; `just build`, `just test` and `just fmt-check` match CI.
+Go 1.27, [just](https://github.com/casey/just) as the task runner. `just` lists the recipes; `just check` runs what CI checks.
 
 ```sh
 just image-check     # build the image, run the conformance suite against it
