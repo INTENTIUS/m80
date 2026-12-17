@@ -152,6 +152,30 @@ func (s *Service) ResolveRunnable(region, identifier string) (string, string, bo
 	return imageARN(region, img.Name), *img.LatestActive, true
 }
 
+// ResolveRunnableVersion implements the vms package's VersionResolver: the
+// image ARN when the image has this version, its build finished, and it is
+// not draining. Read under the lock, as the build timers write those fields.
+func (s *Service) ResolveRunnableVersion(region, identifier, version string) (string, bool) {
+	img, ok := s.Get(region, identifier)
+	if !ok {
+		return "", false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !img.runnableLocked(version) {
+		return "", false
+	}
+	return imageARN(region, img.Name), true
+}
+
+// runnableLocked reports whether a VM could run this version. The version's
+// ACTIVE or INACTIVE status is not consulted: what INACTIVE does to a run was
+// never recorded, and the newest-version path has never looked at it either.
+func (img *Image) runnableLocked(version string) bool {
+	v, ok := img.Version(version)
+	return ok && v.State == BuildSuccessful && !v.Deleting
+}
+
 // List returns images sorted by name, so responses are stable across calls.
 func (s *Service) List(region string) []*Image {
 	c := s.collection(region)
