@@ -26,7 +26,7 @@ In order. The first that applies, wins.
 
 ## Where it has come up
 
-Seven places. Each is marked in the source with `UNRECORDED: <id> — <disposition>` at the line that decides, and `internal/unrecorded_test.go` fails if this table and those markers disagree.
+Eight places. Each is marked in the source with `UNRECORDED: <id> — <disposition>` at the line that decides, and `internal/unrecorded_test.go` fails if this table and those markers disagree.
 
 | Id | Situation | Disposition | What m80 does |
 |----|-----------|-------------|----------------|
@@ -37,6 +37,7 @@ Seven places. Each is marked in the source with `UNRECORDED: <id> — <dispositi
 | `suspend-non-running` | Suspending a VM that is pending, suspending, suspended or terminating | safest-of-two | 200, idempotent. The model offers conflict types; inventing one would make a reconciler's retry an error |
 | `cap-terminated-reason` | `stateReason` on a VM the idle or session cap ended | reuse-recorded | `"Success."`, the recorded string for a clean terminate. The service's own wording for a capped end was never recorded |
 | `connector-update-reason` | `lastUpdateStatusReason` after an update that changed something | omit | Plain success, no reason member. Only the no-change wording was ever recorded |
+| `idle-policy-required` | An `idlePolicy` missing members on `RunMicrovm` | follow-the-model | 400 `ValidationException` naming every missing member in one message: `maxIdleDurationSeconds`, `suspendedDurationSeconds`, `autoResumeEnabled`, in the model's required order. The model marks all three required. No fixture holds the combined refusal |
 
 ## What to do with this list
 

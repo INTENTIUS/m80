@@ -41,9 +41,9 @@ const MaximumDurationSeconds = 28800
 // MaximumDuration is MaximumDurationSeconds as a duration.
 const MaximumDuration = MaximumDurationSeconds * time.Second
 
-// IdlePolicy is echoed back as given. autoResumeEnabled is required whenever
-// the policy is present at all — recorded, and the model marks no member of
-// it required.
+// IdlePolicy is echoed back as given. The policy is optional, and when it is
+// present the model marks all three members required, so a VM's policy always
+// carries both durations; the handler refuses one that does not.
 //
 // The policy is written once, at Run, and read thereafter; nothing mutates it
 // in place, which is why a VM snapshot can share the pointer.

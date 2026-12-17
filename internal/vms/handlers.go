@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -63,6 +64,23 @@ func decode(r *http.Request, into any) error {
 	return json.Unmarshal(raw, into)
 }
 
+// validationError answers in the service's constraint-layer format: the
+// failures counted and joined with "; ". Clients log these verbatim, so the
+// wording is part of the contract.
+func validationError(w http.ResponseWriter, failures []string) {
+	noun := "validation errors"
+	if len(failures) == 1 {
+		noun = "validation error"
+	}
+	api.WriteError(w, http.StatusBadRequest, "ValidationException", map[string]any{
+		"message": fmt.Sprintf("%d %s detected: %s", len(failures), noun, strings.Join(failures, "; ")),
+	})
+}
+
+func nullFailure(path string) string {
+	return "Value null at '" + path + "' failed to satisfy constraint: Member must not be null"
+}
+
 func (h *handlers) run(w http.ResponseWriter, r *http.Request) {
 	region := api.RegionFromRequest(r)
 	var req struct {
@@ -78,23 +96,37 @@ func (h *handlers) run(w http.ResponseWriter, r *http.Request) {
 			map[string]any{"message": "Invalid request body"})
 		return
 	}
+	// The constraint layer reports every failure at once, counted, in the
+	// standard "N validation errors detected" wording.
+	var failures []string
 	if req.ImageIdentifier == nil {
-		api.WriteError(w, http.StatusBadRequest, "ValidationException", map[string]any{
-			"message": "1 validation error detected: Value null at 'imageIdentifier' failed to satisfy constraint: Member must not be null",
-		})
+		failures = append(failures, nullFailure("imageIdentifier"))
+	}
+	if p := req.IdlePolicy; p != nil {
+		// UNRECORDED: idle-policy-required — follow-the-model
+		// idlePolicy is optional, and when present the model's IdlePolicy
+		// marks all three members required. A missing autoResumeEnabled was
+		// recorded on its own; the live service answered the two missing
+		// durations together, in this order, in the wording below. Where
+		// autoResumeEnabled falls among them was never seen, so it follows
+		// the model's required list, which also puts it last.
+		if p.MaxIdleDurationSeconds == nil {
+			failures = append(failures, nullFailure("idlePolicy.maxIdleDurationSeconds"))
+		}
+		if p.SuspendedDurationSeconds == nil {
+			failures = append(failures, nullFailure("idlePolicy.suspendedDurationSeconds"))
+		}
+		if p.AutoResumeEnabled == nil {
+			failures = append(failures, nullFailure("idlePolicy.autoResumeEnabled"))
+		}
+	}
+	if len(failures) > 0 {
+		validationError(w, failures)
 		return
 	}
 
 	var idle *IdlePolicy
 	if req.IdlePolicy != nil {
-		// autoResumeEnabled is required whenever idlePolicy is present at
-		// all — recorded, and the model marks no member of it required.
-		if req.IdlePolicy.AutoResumeEnabled == nil {
-			api.WriteError(w, http.StatusBadRequest, "ValidationException", map[string]any{
-				"message": "1 validation error detected: Value null at 'idlePolicy.autoResumeEnabled' failed to satisfy constraint: Member must not be null",
-			})
-			return
-		}
 		idle = &IdlePolicy{
 			AutoResumeEnabled:        *req.IdlePolicy.AutoResumeEnabled,
 			MaxIdleDurationSeconds:   req.IdlePolicy.MaxIdleDurationSeconds,
