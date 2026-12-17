@@ -8,7 +8,7 @@
 | Those two resource types through CloudFormation | floci | CloudFormation emulation has to live with the CloudFormation engine. chant's `MicrovmApp` and the kit's image stack deploy through it |
 | The conformance contract | shared suite | See [conformance](conformance.md) |
 
-m80 needs nothing from floci. The adoption kit declares the prerequisites (S3 objects, IAM roles, subnets) in chant and validates them against floci. Both emulators use account `000000000000`, so ARNs from floci work in m80 unchanged.
+m80 needs nothing from floci, and emulates no S3, IAM or EC2: the operator calls only the MicroVMs, Lambda Core, STS and Service Quotas APIs. Role ARNs, S3 URIs and subnet ids are strings m80 stores without fetching. The adoption kit declares the prerequisites (S3 objects, IAM roles, subnets) in chant and validates them against floci. Both emulators use account `000000000000`, so ARNs from floci work in m80 unchanged.
 
 ## The boundary neither emulator crosses
 
