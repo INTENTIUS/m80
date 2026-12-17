@@ -13,7 +13,9 @@ usage() {
 Overridable by environment variable: NS, M80_IMAGE,
 CHART_VERSION, REGION, MAX_ACCOUNT_MEMORY_MIB. M80_VM_ENDPOINTS=1 also
 serves VM endpoints over HTTPS, for run.sh under the same variable; it
-needs an m80 image that has -vm-tls-addr. The cluster's name and
+needs an m80 image that has -vm-tls-addr. M80_INJECTION=1 turns on
+failure injection (-enable-injection) for uat/drills.sh; it needs an m80
+image that has that flag (v0.4.0 or newer). The cluster's name and
 shape are declared in uat/cluster/cluster.ts, not overridable here.
 
 Needs docker, k3d, kubectl, helm, node and npm. Uses no AWS account.
@@ -110,6 +112,14 @@ if [ "${M80_VM_ENDPOINTS}" = 1 ]; then
     kubectl -n "${NS}" create configmap m80-uat-stub \
         --from-literal='stub-body.json={"status":"ok"}' --dry-run=client -o yaml \
         | kubectl apply -f - >/dev/null
+fi
+
+# M80_INJECTION=1 exposes POST /_m80/inject, which uat/drills.sh arms to make
+# builds and connectors fail. Off by default: it is a flag the oldest pinned
+# image may not have, and nothing but the drills wants it.
+M80_INJECTION="${M80_INJECTION:-0}"
+if [ "${M80_INJECTION}" = 1 ]; then
+    m80_args+=(-enable-injection)
 fi
 
 # A YAML flow list of quoted strings, for the container's args.

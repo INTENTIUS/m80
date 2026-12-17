@@ -93,6 +93,16 @@ check "M80_VM_ENDPOINTS=1 passes -vm-tls-addr" grep -q '"-vm-tls-addr", ":8443"'
 check "M80_VM_ENDPOINTS=1 publishes the HTTPS NodePort" grep -q 'nodePort: 30443' "${applied}"
 check "M80_VM_ENDPOINTS=1 stubs {\"status\":\"ok\"}" logged 'stub-body.json={"status":"ok"}]'
 
+# ── the opt-in for failure injection stays opt-in ───────────────────────────
+check "no -enable-injection by default" bash -c '! grep -q enable-injection "$1"' _ "${applied}"
+up M80_INJECTION=1 || { fail "up.sh runs with M80_INJECTION=1"; cat "${work}/up.out" >&2; }
+injection_args="$(sed -n 's/^ *args: //p' "${applied}" | head -1)"
+check "M80_INJECTION=1 passes -enable-injection" grep -q '"-enable-injection"' <<<"${injection_args}"
+check "M80_INJECTION=1 adds only that flag" \
+    test "${injection_args}" = "${default_args%]}, \"-enable-injection\"]"
+check "drills.sh is valid bash" bash -n "${HERE}/drills.sh"
+check "drills.sh names an unknown drill" bash -c '! "$1" nonesuch' _ "${HERE}/drills.sh"
+
 # ── run.sh passes extra arguments through to Robot Framework ────────────────
 : > "${log}"
 env -i HOME="${HOME}" PATH="${stubs}:${PATH}" KUBEMICROVM="${work}" RESULTS="${work}/results" \
@@ -144,19 +154,22 @@ fi
 
 # ── the opt-in flags, against this source ───────────────────────────────────
 # They are not the old image's to accept; this checks they are m80's.
-flags=()
-while IFS= read -r f; do flags+=("${f}"); done \
-    < <(python3 -c 'import json,sys; print("\n".join(json.loads(sys.argv[1])))' "${endpoint_args}")
-if command -v go >/dev/null 2>&1; then
-    if out="$(cd "${HERE}/.." && go run ./cmd/m80 "${flags[@]}" -version 2>&1)"; then
-        pass "this source accepts ${flags[*]}"
+for opt_args in "${endpoint_args}" "${injection_args}"; do
+    flags=()
+    while IFS= read -r f; do flags+=("${f}"); done \
+        < <(python3 -c 'import json,sys; print("\n".join(json.loads(sys.argv[1])))' "${opt_args}")
+    if command -v go >/dev/null 2>&1; then
+        if out="$(cd "${HERE}/.." && go run ./cmd/m80 "${flags[@]}" -version 2>&1)"; then
+            pass "this source accepts ${flags[*]}"
+        else
+            fail "this source accepts ${flags[*]}"
+            printf '%s\n' "${out}" >&2
+        fi
     else
-        fail "this source accepts ${flags[*]}"
-        printf '%s\n' "${out}" >&2
+        echo "skip  no go toolchain: the opt-in flags were not tried against this source" >&2
+        break
     fi
-else
-    echo "skip  no go toolchain: the opt-in flags were not tried against this source" >&2
-fi
+done
 
 if [ "${failures}" -gt 0 ]; then
     echo "uat interface: ${failures} check(s) failed" >&2
