@@ -131,6 +131,76 @@
       }
     },
     {
+      "name": "run-with-shell-ingress",
+      "operation": "RunMicrovm",
+      "method": "POST",
+      "path": "/2025-09-09/microvms",
+      "body": {
+        "imageIdentifier": "${imageArn}",
+        "ingressNetworkConnectors": [
+          "arn:aws:lambda:${region}:aws:network-connector:aws-network-connector:HTTP_INGRESS",
+          "arn:aws:lambda:${region}:aws:network-connector:aws-network-connector:SHELL_INGRESS"
+        ]
+      },
+      "expect": {
+        "status": 200
+      },
+      "capture": {
+        "shellVmId": "microvmId"
+      }
+    },
+    {
+      "name": "get-shell-vm-until-running",
+      "operation": "GetMicrovm",
+      "method": "GET",
+      "path": "/2025-09-09/microvms/${shellVmId}",
+      "expect": {
+        "status": 200
+      },
+      "until": {
+        "path": "state",
+        "equals": "RUNNING",
+        "timeoutSec": 600,
+        "intervalSec": 5
+      }
+    },
+    {
+      "name": "shell-auth-token-with-ingress",
+      "operation": "CreateMicrovmShellAuthToken",
+      "method": "POST",
+      "path": "/2025-09-09/microvms/${shellVmId}/shell-auth-token",
+      "body": {
+        "expirationInMinutes": 30
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "terminate-shell-vm",
+      "operation": "TerminateMicrovm",
+      "method": "DELETE",
+      "path": "/2025-09-09/microvms/${shellVmId}",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "get-shell-vm-until-terminated",
+      "operation": "GetMicrovm",
+      "method": "GET",
+      "path": "/2025-09-09/microvms/${shellVmId}",
+      "expect": {
+        "status": 200
+      },
+      "until": {
+        "path": "state",
+        "equals": "TERMINATED",
+        "timeoutSec": 600,
+        "intervalSec": 5
+      }
+    },
+    {
       "name": "delete-image",
       "operation": "DeleteMicrovmImage",
       "method": "DELETE",

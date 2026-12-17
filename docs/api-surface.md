@@ -56,7 +56,7 @@ The shell token operation backs `microvm exec`.
 | `idlePolicy` members are all required | `idlePolicy` is optional, but when present it needs `autoResumeEnabled`, `maxIdleDurationSeconds` and `suspendedDurationSeconds`. One `N validation errors detected` message names each missing one |
 | Connector members the model marks optional are required | For `VPC_EGRESS`: `ClientToken` (`"ClientToken is a required field"`), `OperatorRole` (`"NetworkConnectorOperatorRole is required for VPC_EGRESS connector type"`), `NetworkProtocol` ("cannot be null or empty") and `AssociatedComputeResourceTypes`. chant's `MicrovmApp` sends all four |
 | The operator role is checked at create | Connector creation assumes the role and calls EC2 at once. Without the documented ENI grants: `400 "Encountered unauthorized operation while calling EC2 due to invalid ConnectorOperatorRole permissions"` |
-| `SHELL_INGRESS` connectors exist | Shell tokens require one, but the model's `NetworkConnectorType` has only `VPC_EGRESS`. No request can make the operation succeed |
+| Managed ingress connectors | `HTTP_INGRESS`, `SHELL_INGRESS` and `NO_INGRESS` are passed to `RunMicrovm` by ARN, `arn:aws:lambda:<region>:aws:network-connector:aws-network-connector:<NAME>`. The model has no list of them; the developer guide does, and `HTTP_INGRESS` and `SHELL_INGRESS` can be combined |
 | Defaults on running VMs | Managed `INTERNET_EGRESS` and `HTTP_INGRESS` connectors (the second also unmodelled), `maximumDurationInSeconds: 28800`, endpoint `<uuid>.lambda-microvm.<region>.on.aws`, and `stateReason: "Success."` once terminated |
 | A suspended VM issues auth tokens | `200` with a token, so a client can get one before waking the VM by calling it |
 | `ResourceNotFoundException` members | `resourceId` and `resourceType` are present and `null` on a missing VM |
@@ -65,18 +65,22 @@ The shell token operation backs `microvm exec`.
 
 ## The VM endpoint
 
-m80 answers a running VM's endpoint by `Host` header, or at `/_m80/vm/{microvmId}/`. It returns the stub body (`-vm-stub-body`), checks `X-aws-proxy-auth`, and carries a state counter in the body and the `X-M80-State-Marker` header. [Using it](using-it.md#calling-a-vms-endpoint) shows the calls. The live service gave these answers.
+m80 answers a running VM's endpoint by `Host` header, or at `/_m80/vm/{microvmId}/`. It returns the stub body (`-vm-stub-body`), checks the token, and carries a state counter in the body and the `X-M80-State-Marker` header. [Using it](using-it.md#calling-a-vms-endpoint) shows the calls.
+
+The token comes in `X-aws-proxy-auth`, or for a WebSocket client in the subprotocol `lambda-microvms.authentication.<token>` beside `lambda-microvms`. The port inside the VM comes from `X-aws-proxy-port`, then the subprotocol `lambda-microvms.port.<N>`, then 8080, as the developer guide orders them. The port the client reached m80 on plays no part. The live service gave these answers.
 
 | Situation | Answer |
 |---|---|
 | No token, or one that cannot be parsed | `403 Request missing authentication` |
 | A token for another VM, or a hostname naming no VM | `403 Token authentication failed` |
-| A token that does not grant the port | `200`; `allowedPorts` does not gate this endpoint |
+| No port named, token grants only 8080 | `200`: the request goes to 8080 |
 | VM `SUSPENDED` with `autoResumeEnabled` | `200`, and `GetMicrovm` reads `RUNNING` straight after |
 | VM `SUSPENDED` without it, or `TERMINATED` | `502` with an empty body |
 | VM `RUNNING`, token good | `200` and whatever the image serves |
 
-Error bodies are plain text without a JSON envelope. A successful body is the image's own, so those fixtures are kept as `.image-owned-body` and checked by status only. A `PENDING` VM and a shell token at the HTTP endpoint are unrecorded; see [when m80 has not seen it](unrecorded.md).
+The developer guide adds two answers no recording holds yet. A port outside the token's `allowedPorts` gets `403 Token authentication failed`. A malformed port header or subprotocol gets `400 Bad Request`. The first recording sent no port header, so its `200` for an 8080-only token is the default port at work, not an unchecked grant.
+
+Error bodies are plain text without a JSON envelope. A successful body is the image's own, so those fixtures are kept as `.image-owned-body` and checked by status only. The port rules, a `PENDING` VM and a shell token at the HTTP endpoint are unrecorded; see [when m80 has not seen it](unrecorded.md).
 
 ## Errors, throttles and quotas
 
@@ -122,9 +126,9 @@ The seven `NetworkConnectorStateReasonCode` values are also the `NetworkConnecto
 
 `CreateMicrovmAuthToken` returns `authToken`, a map keyed by header name. The recorded scheme has one key, `X-aws-proxy-auth`, whose value is a compact JWE: five parts, an empty encrypted-key segment (`alg: dir`), and a header with a `kid` UUID and `enc: A256GCM`. m80 mints that shape from random bytes and validates by lookup.
 
-`expirationInMinutes` (at most 60) and `allowedPorts` are required. Each `allowedPorts` member is exactly one of `port`, `range` or `allPorts`. m80 checks the grant at issue and, as recorded, does not enforce it at the endpoint.
+`expirationInMinutes` (at most 60) and `allowedPorts` are required. Each `allowedPorts` member is exactly one of `port`, `range` or `allPorts`. m80 checks the grant at issue and enforces it at the endpoint.
 
-`CreateMicrovmShellAuthToken` always fails with `400 ValidationException`, "Shell access requires SHELL_INGRESS network connector to be configured on the MicroVM.", and m80 returns that error.
+`CreateMicrovmShellAuthToken` succeeds for a VM run with the managed `SHELL_INGRESS` connector, alone or beside `HTTP_INGRESS`. Without it, the answer is the recorded `400 ValidationException`, "Shell access requires SHELL_INGRESS network connector to be configured on the MicroVM." `ALL_INGRESS` is accepted on `RunMicrovm` but grants no shell, since neither the model nor the developer guide names it. The shell token is refused at the HTTP endpoint, and m80 serves no shell.
 
 ## Health and introspection
 

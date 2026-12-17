@@ -222,6 +222,48 @@
       }
     },
     {
+      "name": "endpoint-port-header-granted",
+      "operation": "VmEndpoint",
+      "method": "GET",
+      "baseURL": "https://${endpointA}",
+      "path": "/",
+      "headers": {
+        "X-aws-proxy-auth": "${tokenPort8080}",
+        "X-aws-proxy-port": "8080"
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "endpoint-port-header-not-granted",
+      "operation": "VmEndpoint",
+      "method": "GET",
+      "baseURL": "https://${endpointA}",
+      "path": "/",
+      "headers": {
+        "X-aws-proxy-auth": "${tokenPort8080}",
+        "X-aws-proxy-port": "9000"
+      },
+      "expect": {
+        "status": 403
+      }
+    },
+    {
+      "name": "endpoint-port-header-malformed",
+      "operation": "VmEndpoint",
+      "method": "GET",
+      "baseURL": "https://${endpointA}",
+      "path": "/",
+      "headers": {
+        "X-aws-proxy-auth": "${tokenA}",
+        "X-aws-proxy-port": "not-a-port"
+      },
+      "expect": {
+        "status": 400
+      }
+    },
+    {
       "name": "endpoint-valid-token",
       "operation": "VmEndpoint",
       "method": "GET",

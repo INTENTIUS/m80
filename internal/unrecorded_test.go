@@ -32,6 +32,7 @@ var (
 var dispositions = map[string]bool{
 	"refuse":           true,
 	"follow-the-model": true,
+	"follow-the-guide": true,
 	"extrapolate":      true,
 	"safest-of-two":    true,
 	"reuse-recorded":   true,

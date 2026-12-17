@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -44,6 +45,10 @@ func main() {
 	// serve, so the payload has to be theirs. Empty means m80's default body,
 	// which reports the state marker.
 	stubBody := flag.String("vm-stub-body", "", "file whose contents the per-VM endpoint returns; empty for m80's default")
+	// Off by default: with no mapping the endpoint answers with its stub.
+	upstreams := tokens.Upstreams{}
+	flag.Var(upstreams, "vm-upstream",
+		"<image-name>=<host:port>: proxy the endpoint of VMs run from that image there once the token and port checks pass; port 8080 maps to the given port, any other port to itself; repeatable")
 	// The service hands out https:// endpoints. Off by default: it is only
 	// useful once something resolves the endpoint hostnames to this process,
 	// which the UAT harness arranges and a plain `docker run` does not.
@@ -138,7 +143,20 @@ func main() {
 	tokens.Register(srv, tokenSvc, vmSvc)
 	// A VM's endpoint is a different host answered by the same process, so it
 	// cannot be a route pattern; it gets first look at every request instead.
-	endpoint := tokens.NewEndpoint(tokenSvc, vmSvc, stub).Intercept
+	ep := tokens.NewEndpoint(tokenSvc, vmSvc, stub)
+	if len(upstreams) > 0 {
+		ep.SetUpstreams(upstreams, func(region, id string) (string, bool) {
+			vm, ok := vmSvc.Get(region, id)
+			if !ok {
+				return "", false
+			}
+			// ImageArn is fixed at run, so it is safe to read unlocked.
+			_, name, ok := strings.Cut(vm.ImageArn, ":microvm-image:")
+			return name, ok
+		})
+		log.Info("proxying VM endpoints", "upstreams", upstreams.String())
+	}
+	endpoint := ep.Intercept
 	srv.Intercept = endpoint
 	if *serveSTS {
 		// STS is AWS Query rather than rest-json: a POST to / with a

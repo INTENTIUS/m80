@@ -8,9 +8,10 @@ The first that applies wins.
 
 1. A recording decides it.
 2. The model decides it, through an enum member, a required field or a pinned status. `TERMINATING` was never sampled, but it is in `MicrovmState`, so m80 passes through it.
-3. A rule seen in recordings decides it. A `PENDING` VM's endpoint answers like the others, because every recorded unavailable state answers the same way.
-4. Otherwise, pick the answer that invents no data: omit an optional member, reuse a recorded string, or succeed idempotently instead of inventing an error type.
-5. If every honest answer would invent data, refuse with 501 and say why. A modelled error would claim the service said no.
+3. The developer guide decides it. Where it disagrees with the model, the model wins.
+4. A rule seen in recordings decides it. A `PENDING` VM's endpoint answers like the others, because every recorded unavailable state answers the same way.
+5. Otherwise, pick the answer that invents no data: omit an optional member, reuse a recorded string, or succeed idempotently instead of inventing an error type.
+6. If every honest answer would invent data, refuse with 501 and say why. A modelled error would claim the service said no.
 
 The aim is never to invent a value a consumer could branch on.
 
@@ -23,7 +24,11 @@ Each row matches a `UNRECORDED: <id> — <disposition>` marker in the source, an
 | `sts-other-actions` | Any STS action but `GetCallerIdentity` | refuse | 501 with a message saying m80 is a shim, not an STS emulator, and that the action will not be added by guessing |
 | `terminating-visible` | Whether `TERMINATING` is observable | follow-the-model | Goes through it. Never sampled at a five-second poll; it is in the enum |
 | `endpoint-pending-vm` | Calling a `PENDING` VM's endpoint | extrapolate | 502 with an empty body, as every recorded unavailable state answers |
-| `endpoint-shell-token` | A shell token presented to the HTTP endpoint | extrapolate | Refused as a token that does not match. Recording it needs `SHELL_INGRESS` on the image |
+| `endpoint-shell-token` | A shell token presented to the HTTP endpoint | extrapolate | Refused as a token that does not match. Recording it needs a VM run with `SHELL_INGRESS` |
+| `endpoint-malformed-port` | What counts as a malformed port header or subprotocol | follow-the-guide | `400 Bad Request` in plain text, before the token is checked. Malformed: a port that is not plain decimal 1 to 65535, `X-aws-proxy-port` or `X-aws-proxy-auth` sent twice, a `lambda-microvms.port.N` or `lambda-microvms.authentication.<token>` subprotocol given twice or without `lambda-microvms`, any other subprotocol in that namespace, and a header token that differs from the subprotocol one. Subprotocols count on any request. The guide says only "an invalid port header or WebSocket subprotocol" |
+| `endpoint-port-denied` | A port outside the token's `allowedPorts` | reuse-recorded | `403 Token authentication failed`, the recorded body for a token that does not authorize the request. The guide gives the 403; the body was never recorded |
+| `endpoint-upstream-unreachable` | An app named by `-vm-upstream` that cannot be reached | extrapolate | 502 with an empty body, as every recorded unavailable VM answers |
+| `shell-token-success` | `CreateMicrovmShellAuthToken` for a VM run with `SHELL_INGRESS` | follow-the-guide | `200` with `authToken` keyed `X-aws-proxy-auth`, as the HTTP token is. The guide documents the connector; no recording reached the success path. The HTTP endpoint refuses the token, and m80 serves no shell |
 | `suspend-non-running` | Suspending a VM that is pending, suspending, suspended or terminating | safest-of-two | 200, idempotent. The model offers conflict types; inventing one would make a reconciler's retry an error |
 | `cap-terminated-reason` | `stateReason` on a VM the idle or session cap ended | reuse-recorded | `"Success."`, the recorded string for a clean terminate. The service's own wording for a capped end was never recorded |
 | `connector-update-reason` | `lastUpdateStatusReason` after an update that changed something | omit | Plain success, no reason member. Only the no-change wording was ever recorded |

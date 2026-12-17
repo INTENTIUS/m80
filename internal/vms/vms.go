@@ -468,6 +468,31 @@ func (s *Service) Status(region, id string) (state string, autoResume bool, ok b
 	return vm.State, vm.IdlePolicy != nil && vm.IdlePolicy.AutoResumeEnabled, true
 }
 
+// HasIngress reports whether a VM runs with the service-managed ingress
+// connector of this kind, in its own region. A VM run without ingress
+// connectors has the managed HTTP_INGRESS default, as GetMicrovm shows.
+// Only the exact managed ARN counts: another region's, or a lookalike name,
+// grants nothing.
+func (s *Service) HasIngress(region, id, kind string) bool {
+	vm, found := s.Get(region, id)
+	if !found {
+		return false
+	}
+	want := managedConnector(region, kind)
+	s.mu.Lock()
+	ingress := vm.Ingress
+	s.mu.Unlock()
+	if len(ingress) == 0 {
+		return kind == "HTTP_INGRESS"
+	}
+	for _, arn := range ingress {
+		if arn == want {
+			return true
+		}
+	}
+	return false
+}
+
 // RecordTraffic is Touch by id: the endpoint stub has resolved a VM from a
 // hostname, not from a signed control-plane request.
 func (s *Service) RecordTraffic(region, id string) (marker uint64, ok bool) {

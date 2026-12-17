@@ -27,6 +27,24 @@ type stubVMs struct {
 	missing    bool
 	marker     uint64
 	woken      int
+	// ingress is the managed connector kinds the VM runs with; nil is the
+	// HTTP_INGRESS default.
+	ingress []string
+}
+
+func (s *stubVMs) HasIngress(reg, id, kind string) bool {
+	if s.missing || reg != region || id != vmID {
+		return false
+	}
+	if s.ingress == nil {
+		return kind == "HTTP_INGRESS"
+	}
+	for _, k := range s.ingress {
+		if k == kind {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *stubVMs) LookupEndpoint(host string) (string, string, bool) {
@@ -271,21 +289,90 @@ func TestAuthTokenRequestValidation(t *testing.T) {
 	}
 }
 
-// The shell token can only ever fail. SHELL_INGRESS is absent from the
-// service model entirely, so no request could make it succeed.
-func TestShellAuthTokenIsAlwaysTheRecordedRejection(t *testing.T) {
+// Without SHELL_INGRESS the recorded rejection stands, ALL_INGRESS
+// included: neither the model nor the developer guide names it.
+func TestShellAuthTokenWithoutShellIngressIsTheRecordedRejection(t *testing.T) {
+	for _, ingress := range [][]string{nil, {"HTTP_INGRESS"}, {"ALL_INGRESS"}, {"NO_INGRESS"}} {
+		h := newHarness(t, "RUNNING")
+		h.vms.ingress = ingress
+		rec, doc := h.post("/2025-09-09/microvms/"+vmID+"/shell-auth-token",
+			map[string]any{"expirationInMinutes": 60})
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("%v: status %d, want 400", ingress, rec.Code)
+		}
+		if got := rec.Header().Get("X-Amzn-Errortype"); got != "ValidationException" {
+			t.Errorf("%v: error type %q, want ValidationException", ingress, got)
+		}
+		want := "Shell access requires SHELL_INGRESS network connector to be configured on the MicroVM."
+		if doc["message"] != want {
+			t.Errorf("%v: message %q, want the recorded %q", ingress, doc["message"], want)
+		}
+	}
+}
+
+// #117: SHELL_INGRESS, alone or beside HTTP_INGRESS, lets the shell token
+// succeed. The token it issues is a shell token, scoped to this VM.
+func TestShellAuthTokenSucceedsWithShellIngress(t *testing.T) {
+	for _, ingress := range [][]string{{"SHELL_INGRESS"}, {"HTTP_INGRESS", "SHELL_INGRESS"}} {
+		h := newHarness(t, "RUNNING")
+		h.vms.ingress = ingress
+		rec, doc := h.post("/2025-09-09/microvms/"+vmID+"/shell-auth-token",
+			map[string]any{"expirationInMinutes": 30})
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%v: status %d (%s)", ingress, rec.Code, rec.Body.String())
+		}
+		tok, _ := doc["authToken"].(map[string]any)
+		v, _ := tok[HeaderName].(string)
+		if len(strings.Split(v, ".")) != 5 {
+			t.Fatalf("%v: token %q is not a compact JWE", ingress, v)
+		}
+		got, valid := h.svc.Validate(v)
+		if !valid || !got.Shell || got.VMID != vmID || got.Region != region {
+			t.Errorf("%v: issued %+v valid=%v, want a live shell token for this VM", ingress, got, valid)
+		}
+		if got.Allows(8080) {
+			t.Errorf("%v: a shell token grants HTTP ports", ingress)
+		}
+		h.clk.Advance(31 * time.Minute)
+		if _, valid := h.svc.Validate(v); valid {
+			t.Errorf("%v: shell token outlived its expiry", ingress)
+		}
+	}
+}
+
+// A shell token issued through the API is refused at the HTTP endpoint,
+// whichever way it is presented.
+func TestIssuedShellTokenIsRefusedAtTheHTTPEndpoint(t *testing.T) {
 	h := newHarness(t, "RUNNING")
-	rec, doc := h.post("/2025-09-09/microvms/"+vmID+"/shell-auth-token",
-		map[string]any{"expirationInMinutes": 60})
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("status %d, want 400", rec.Code)
+	h.vms.ingress = []string{"HTTP_INGRESS", "SHELL_INGRESS"}
+	_, doc := h.post("/2025-09-09/microvms/"+vmID+"/shell-auth-token",
+		map[string]any{"expirationInMinutes": 30})
+	v := doc["authToken"].(map[string]any)[HeaderName].(string)
+
+	if rec := h.request(v, vmHost, nil); rec.Code != http.StatusForbidden ||
+		rec.Body.String() != "Token authentication failed" {
+		t.Errorf("header: %d %q, want 403", rec.Code, rec.Body.String())
 	}
-	if got := rec.Header().Get("X-Amzn-Errortype"); got != "ValidationException" {
-		t.Errorf("error type %q, want ValidationException", got)
+	if rec := h.request("", vmHost, map[string]string{
+		subprotocolHeader: "lambda-microvms, lambda-microvms.authentication." + v,
+	}); rec.Code != http.StatusForbidden {
+		t.Errorf("subprotocol: %d, want 403", rec.Code)
 	}
-	want := "Shell access requires SHELL_INGRESS network connector to be configured on the MicroVM."
-	if doc["message"] != want {
-		t.Errorf("message %q, want the recorded %q", doc["message"], want)
+}
+
+func TestShellAuthTokenOnTerminatedOrMissingVM(t *testing.T) {
+	h := newHarness(t, "TERMINATED")
+	h.vms.ingress = []string{"SHELL_INGRESS"}
+	if rec, _ := h.post("/2025-09-09/microvms/"+vmID+"/shell-auth-token",
+		map[string]any{"expirationInMinutes": 30}); rec.Code != http.StatusBadRequest {
+		t.Errorf("terminated: status %d, want 400", rec.Code)
+	}
+	h = newHarness(t, "RUNNING")
+	h.vms.ingress = []string{"SHELL_INGRESS"}
+	h.vms.missing = true
+	if rec, _ := h.post("/2025-09-09/microvms/"+vmID+"/shell-auth-token",
+		map[string]any{"expirationInMinutes": 30}); rec.Code != http.StatusNotFound {
+		t.Errorf("missing: status %d, want 404", rec.Code)
 	}
 }
 
@@ -381,18 +468,253 @@ func TestEndpointRejectsExpiredToken(t *testing.T) {
 	}
 }
 
-// allowedPorts does not gate the endpoint the control plane hands out. A
-// token granting only 8080 was recorded serving 443, so the earlier
-// enforcement here — reasonable as it looked — would have failed requests
-// real AWS answers. The grant is still parsed and validated at issue time,
-// because the control plane does reject a malformed one.
-func TestEndpointDoesNotEnforceAllowedPorts(t *testing.T) {
+// The recording that once read as "allowedPorts is not enforced" sent no
+// port header. AWS routed it to 8080, the default, which the token granted.
+// The Host port does not choose the port inside the VM.
+func TestEndpointDefaultsTo8080WhateverTheHostPort(t *testing.T) {
 	h := newHarness(t, "RUNNING")
 	tok := h.issue(t, 60, []any{map[string]any{"port": 8080}})
 
-	for _, host := range []string{vmHost, vmHost + ":8080", vmHost + ":9000"} {
+	for _, host := range []string{vmHost, vmHost + ":443", vmHost + ":8443", vmHost + ":9000"} {
 		if rec, _ := h.hit(tok, host); rec.Code != http.StatusOK {
 			t.Errorf("host %s: status %d, want 200", host, rec.Code)
+		}
+	}
+	nine := h.issue(t, 60, []any{map[string]any{"port": 9000}})
+	if rec, _ := h.hit(nine, vmHost+":9000"); rec.Code != http.StatusForbidden {
+		t.Errorf("a 9000-only token with no port named: status %d, want 403, since the request goes to 8080", rec.Code)
+	}
+}
+
+// request calls the endpoint by hostname with extra headers.
+func (h *harness) request(token, host string, headers map[string]string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest("GET", "http://"+host+"/", nil)
+	r.Host = host
+	if token != "" {
+		r.Header.Set(HeaderName, token)
+	}
+	for k, v := range headers {
+		r.Header.Set(k, v)
+	}
+	rec := httptest.NewRecorder()
+	h.srv.ServeHTTP(rec, r)
+	return rec
+}
+
+// #114: the port comes from X-aws-proxy-port, then the WebSocket
+// subprotocol, then 8080, and must be in the token's grant.
+func TestEndpointPortSelectionAndGrant(t *testing.T) {
+	h := newHarness(t, "RUNNING")
+	only8080 := h.issue(t, 60, []any{map[string]any{"port": 8080}})
+	rng := h.issue(t, 60, []any{map[string]any{"range": map[string]any{"startPort": 9000, "endPort": 9010}}})
+	all := h.issue(t, 60, allPorts())
+	const sp = subprotocolHeader
+
+	cases := []struct {
+		name    string
+		token   string
+		headers map[string]string
+		want    int
+	}{
+		{"default port granted", only8080, nil, 200},
+		{"header names granted port", only8080, map[string]string{PortHeader: "8080"}, 200},
+		{"header names port outside grant", only8080, map[string]string{PortHeader: "9000"}, 403},
+		{"hook port excluded from grant", only8080, map[string]string{PortHeader: "9001"}, 403},
+		{"range start", rng, map[string]string{PortHeader: "9000"}, 200},
+		{"range end", rng, map[string]string{PortHeader: "9010"}, 200},
+		{"past range end", rng, map[string]string{PortHeader: "9011"}, 403},
+		{"range token on default port", rng, nil, 403},
+		{"all ports, any port", all, map[string]string{PortHeader: "65535"}, 200},
+		{"subprotocol port outside grant", only8080, map[string]string{sp: "lambda-microvms, lambda-microvms.port.9000"}, 403},
+		{"subprotocol port granted", rng, map[string]string{sp: "lambda-microvms, lambda-microvms.port.9005"}, 200},
+		// The header outranks the subprotocol, both ways round.
+		{"header granted, subprotocol not", only8080, map[string]string{PortHeader: "8080", sp: "lambda-microvms, lambda-microvms.port.9000"}, 200},
+		{"header not granted, subprotocol granted", only8080, map[string]string{PortHeader: "9000", sp: "lambda-microvms, lambda-microvms.port.8080"}, 403},
+		// The app's own subprotocols pass untouched.
+		{"app subprotocol alongside", only8080, map[string]string{sp: "graphql-ws"}, 200},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			rec := h.request(c.token, vmHost, c.headers)
+			if rec.Code != c.want {
+				t.Fatalf("status %d (%q), want %d", rec.Code, rec.Body.String(), c.want)
+			}
+			if c.want == 403 && rec.Body.String() != "Token authentication failed" {
+				t.Errorf("body %q", rec.Body.String())
+			}
+		})
+	}
+}
+
+// A malformed port header or subprotocol is 400, before the token is
+// judged, so a request carrying no token at all still gets 400.
+func TestEndpointMalformedPortIs400(t *testing.T) {
+	const sp = subprotocolHeader
+	malformed := []map[string]string{
+		{PortHeader: ""},
+		{PortHeader: "abc"},
+		{PortHeader: "0"},
+		{PortHeader: "65536"},
+		{PortHeader: "-1"},
+		{PortHeader: "+8080"},
+		{PortHeader: "08080"},
+		{PortHeader: "8080 "},
+		{PortHeader: "80.5"},
+		{PortHeader: "8080,9000"},
+		{PortHeader: "99999999999999999999"},
+		{sp: "lambda-microvms, lambda-microvms.port.abc"},
+		{sp: "lambda-microvms, lambda-microvms.port."},
+		{sp: "lambda-microvms, lambda-microvms.port.0"},
+		{sp: "lambda-microvms, lambda-microvms.port.8080, lambda-microvms.port.9000"},
+		{sp: "lambda-microvms, lambda-microvms.port.8080, lambda-microvms.port.8080"},
+		{sp: "lambda-microvms.port.8080"},
+		{sp: "lambda-microvms, lambda-microvms.authentication."},
+		{sp: "lambda-microvms, lambda-microvms.ports.8080"},
+		{sp: "LAMBDA-MICROVMS.PORT.9000"},
+		{sp: "lambda-microvms, Lambda-Microvms.Port.9000"},
+	}
+	for _, withToken := range []bool{true, false} {
+		for _, headers := range malformed {
+			h := newHarness(t, "RUNNING")
+			tok := ""
+			if withToken {
+				tok = h.issue(t, 60, allPorts())
+			}
+			rec := h.request(tok, vmHost, headers)
+			if rec.Code != http.StatusBadRequest {
+				t.Errorf("token=%v %v: status %d (%q), want 400", withToken, headers, rec.Code, rec.Body.String())
+			}
+		}
+	}
+
+	// The header given twice is malformed too, even when both agree.
+	h := newHarness(t, "RUNNING")
+	tok := h.issue(t, 60, allPorts())
+	r := httptest.NewRequest("GET", "http://"+vmHost+"/", nil)
+	r.Host = vmHost
+	r.Header.Set(HeaderName, tok)
+	r.Header.Add(PortHeader, "8080")
+	r.Header.Add(PortHeader, "8080")
+	rec := httptest.NewRecorder()
+	h.srv.ServeHTTP(rec, r)
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("port header twice: status %d, want 400", rec.Code)
+	}
+}
+
+// A WebSocket client that cannot set headers passes the token as a
+// subprotocol, beside the base protocol.
+func TestEndpointAcceptsTokenAsSubprotocol(t *testing.T) {
+	h := newHarness(t, "RUNNING")
+	tok := h.issue(t, 60, []any{map[string]any{"port": 9000}})
+	const sp = subprotocolHeader
+
+	rec := h.request("", vmHost, map[string]string{
+		"Upgrade": "websocket", "Connection": "Upgrade",
+		sp: "lambda-microvms, lambda-microvms.authentication." + tok + ", lambda-microvms.port.9000",
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d (%q), want 200", rec.Code, rec.Body.String())
+	}
+
+	// Several Sec-WebSocket-Protocol lines read as one list.
+	r := httptest.NewRequest("GET", "http://"+vmHost+"/", nil)
+	r.Host = vmHost
+	r.Header.Add(sp, "lambda-microvms")
+	r.Header.Add(sp, "lambda-microvms.authentication."+tok)
+	r.Header.Add(sp, "lambda-microvms.port.9000")
+	rec = httptest.NewRecorder()
+	h.srv.ServeHTTP(rec, r)
+	if rec.Code != http.StatusOK {
+		t.Errorf("split header: status %d, want 200", rec.Code)
+	}
+
+	// The same token on the default port is outside its grant.
+	rec = h.request("", vmHost, map[string]string{sp: "lambda-microvms, lambda-microvms.authentication." + tok})
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("default port: status %d, want 403", rec.Code)
+	}
+
+	// The token subprotocol without the base protocol is malformed.
+	rec = h.request("", vmHost, map[string]string{sp: "lambda-microvms.authentication." + tok + ", lambda-microvms.port.9000"})
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("no base protocol: status %d, want 400", rec.Code)
+	}
+}
+
+// A request carrying two tokens is ambiguous, and refused rather than judged
+// on whichever one a reader happens to pick.
+func TestEndpointRefusesDisagreeingTokens(t *testing.T) {
+	h := newHarness(t, "RUNNING")
+	mine := h.issue(t, 60, allPorts())
+	other := h.svc.Issue(region, "microvm-99999999-9999-4999-8999-999999999999", time.Hour, true, nil, false)
+	const sp = subprotocolHeader
+
+	for name, c := range map[string]struct{ header, sub string }{
+		"header mine, subprotocol other's": {mine, other.Value},
+		"header other's, subprotocol mine": {other.Value, mine},
+		"header junk, subprotocol mine":    {"not-a-token", mine},
+	} {
+		rec := h.request(c.header, vmHost, map[string]string{sp: "lambda-microvms, lambda-microvms.authentication." + c.sub})
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("%s: status %d, want 400", name, rec.Code)
+		}
+	}
+	// Two token subprotocols, even the same one twice.
+	rec := h.request("", vmHost, map[string]string{sp: "lambda-microvms, lambda-microvms.authentication." + mine +
+		", lambda-microvms.authentication." + mine})
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("token subprotocol twice: status %d, want 400", rec.Code)
+	}
+	// The same token both ways is one token.
+	rec = h.request(mine, vmHost, map[string]string{sp: "lambda-microvms, lambda-microvms.authentication." + mine})
+	if rec.Code != http.StatusOK {
+		t.Errorf("same token both ways: status %d, want 200", rec.Code)
+	}
+	// The auth header twice.
+	r := httptest.NewRequest("GET", "http://"+vmHost+"/", nil)
+	r.Host = vmHost
+	r.Header.Add(HeaderName, mine)
+	r.Header.Add(HeaderName, other.Value)
+	rr := httptest.NewRecorder()
+	h.srv.ServeHTTP(rr, r)
+	if rr.Code != http.StatusBadRequest {
+		t.Errorf("auth header twice: status %d, want 400", rr.Code)
+	}
+}
+
+// Another VM's token stays refused whichever port it names or grants.
+func TestEndpointOtherVMsTokenRefusedOnEveryPortPath(t *testing.T) {
+	h := newHarness(t, "RUNNING")
+	other := h.svc.Issue(region, "microvm-99999999-9999-4999-8999-999999999999", time.Hour, true, nil, false)
+	for _, headers := range []map[string]string{
+		nil,
+		{PortHeader: "8080"},
+		{subprotocolHeader: "lambda-microvms, lambda-microvms.port.8080"},
+	} {
+		rec := h.request(other.Value, vmHost, headers)
+		if rec.Code != http.StatusForbidden || rec.Body.String() != "Token authentication failed" {
+			t.Errorf("%v: %d %q, want 403", headers, rec.Code, rec.Body.String())
+		}
+	}
+	rec := h.request("", vmHost, map[string]string{subprotocolHeader: "lambda-microvms, lambda-microvms.authentication." + other.Value})
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("subprotocol: status %d, want 403", rec.Code)
+	}
+}
+
+// The path-prefix form applies the same port rules.
+func TestEndpointPathPrefixEnforcesPorts(t *testing.T) {
+	h := newHarness(t, "RUNNING")
+	tok := h.issue(t, 60, []any{map[string]any{"port": 8080}})
+	for port, want := range map[string]int{"8080": 200, "9000": 403, "x": 400} {
+		r := httptest.NewRequest("GET", PathPrefix+vmID+"/", nil)
+		r.Header.Set(HeaderName, tok)
+		r.Header.Set(PortHeader, port)
+		rec := httptest.NewRecorder()
+		h.srv.ServeHTTP(rec, r)
+		if rec.Code != want {
+			t.Errorf("port %s: status %d, want %d", port, rec.Code, want)
 		}
 	}
 }
