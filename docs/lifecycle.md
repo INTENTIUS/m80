@@ -47,7 +47,7 @@ Observed sequences, all at poll resolution and therefore a lower bound — a sta
 
 `SUSPENDING` was sampled on 2026-08-01, in the `vm-endpoint` recording: a five-second poll across an explicit suspend caught `SUSPENDING` then `SUSPENDED`. The same poll on the other VM in the same run caught only `RUNNING` then `SUSPENDED`, so it is real and brief enough to miss. `TERMINATING` and `PENDING` on a build are still unsampled and presumably the same. m80 models them on the injected clock, where a test can hold them open as long as it needs; treating them as unreachable because one recording missed them would be the wrong lesson.
 
-Recording these at all needed a harness change. A step's `until` block polls to a settled state and originally kept only the matching response, discarding every intermediate. The runner now retains the distinct states a poll walks through and writes them to the fixture's `.meta.json` as `observedStates` — recorded truth, never asserted, since an instant-settle emulator walks a shorter path and is still conformant on every observable state.
+A step's `until` block polls to a settled state. The runner retains the distinct states a poll walks through and writes them to the fixture's `.meta.json` as `observedStates` — recorded truth, never asserted, since an instant-settle emulator walks a shorter path and is still conformant on every observable state.
 
 | Behavior | Rule |
 |----------|------|
@@ -69,9 +69,7 @@ KubeMicroVM's drift detection and auto-suspend features watch for the service ch
 
 Two levers: `images.Service.FailNextBuild` forces the next build of a named image to `FAILED`, and `connectors.Service.FailNext` settles the next connector of a given name into `FAILED` carrying any of the seven reason codes. Neither can be provoked against real AWS on demand — you cannot ask EC2 to run a subnet out of addresses — which is the whole reason they exist.
 
-Both were Go-only until [#56](https://github.com/INTENTIUS/m80/issues/56). A test that imported m80 could drive them; a suite pointed at the container could not reach them at all, which is exactly backwards, since a container is what a consumer tests against.
-
-They now have an HTTP surface, off unless asked for:
+The levers are also reachable over HTTP, off unless asked for, so a suite pointed at the container can arm them:
 
 ```sh
 docker run --rm -p 4290:4290 ghcr.io/intentius/m80 -enable-injection
@@ -89,4 +87,4 @@ The response carries **`"injected": true`**. A state m80 reached on its own neve
 
 It is **off by default**. Nothing under `/_m80/` is signed, so anything that can reach the port can arm a lever; a flag is the consent, the same posture `-serve-sts` takes. Without the flag the route is still registered, and answers 404 with a message naming the flag — a bare 404 is indistinguishable from a typo in the path.
 
-The gap was originally thought to block the offline drift run behind [#18](https://github.com/INTENTIUS/m80/issues/18). It did not: drift is provoked with ordinary `SuspendMicrovm` and `TerminateMicrovm` calls, which any client can make, and the [KubeMicroVM harness](kubemicrovm.md) does exactly that. It was real for a different reason — failure paths are what a consumer most needs a test target for, and they were the ones m80 could not be asked to take.
+Drift itself is provoked with ordinary `SuspendMicrovm` and `TerminateMicrovm` calls, which any client can make, and the [KubeMicroVM harness](kubemicrovm.md) does exactly that. The levers cover the failure paths, which a service does not produce on request.

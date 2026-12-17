@@ -56,7 +56,7 @@ implemented="$(grep -cE '^\s*\{"' internal/api/routes.go)"
 # Only the phrasings that claim the total. A bare N/N matches ports, dates and
 # versions, and a bare "N operations" matches a per-family sub-count, both of
 # which are legitimate and neither of which is this claim.
-totals="$(grep -rhoE '[0-9]+/[0-9]+ operations|all [0-9]+ operations' README.md docs/*.md \
+totals="$(grep -rhoE '[0-9]+/[0-9]+ (with|operations)|[Aa]ll [0-9]+ operations' README.md docs/*.md \
     | grep -oE '[0-9]+' | sort -u)"
 for n in $totals; do
     [ "$n" = "$implemented" ] \

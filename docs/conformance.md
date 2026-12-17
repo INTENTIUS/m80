@@ -6,7 +6,7 @@ One suite, three targets. It was built before any emulator code, so m80 was impl
 
 Two implementations of one state machine exist, m80 in Go and a floci service module in Java. Without a shared contract they drift, and drift in an emulator is worse than absence because it teaches clients wrong behaviour.
 
-The suite is also the recording instrument. Where the AWS docs are silent, it runs against the real service once, records the answer as a fixture, and both emulators implement to the fixture. That has caught m80 being confidently wrong more than once: [#42](https://github.com/INTENTIUS/m80/issues/42) recorded the per-VM endpoint and found four of nine reasonable-looking guesses did not match AWS.
+The suite is also the recording instrument. Where the AWS docs are silent, it runs against the real service once, records the answer as a fixture, and both emulators implement to the fixture. That has caught m80 being confidently wrong more than once: Recording the per-VM endpoint found four of nine reasonable-looking guesses did not match AWS.
 
 ## Shape
 

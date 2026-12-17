@@ -83,10 +83,18 @@ From here `kubectl` works normally against the cluster. A MicroVM CR applied to 
 
 ## Run their UAT suite
 
+The pass matrix below was recorded with the settings `.github/workflows/uat.yml` uses: KubeMicroVM checked out at v1.0.19, chart and CLI at v1.0.19, VM endpoints on, and `EMULATED=true`.
+
 ```sh
-KUBEMICROVM=/path/to/KubeMicroVM just uat-run
+export CHART_VERSION=1.0.19 MICROVM_CLI_VERSION=v1.0.19 M80_VM_ENDPOINTS=1
+./uat/up.sh
+KUBEMICROVM=/path/to/KubeMicroVM ./uat/run.sh --variable EMULATED:true
 just uat-down
 ```
+
+`/path/to/KubeMicroVM` is a checkout at the `v1.0.19` tag. `just uat-up` and `just uat-run` run the same scripts, and the variables apply to them too. Add `M80_IMAGE=m80:candidate` to `up.sh` to test a local build.
+
+With the plain defaults (`just uat-up`, then `KUBEMICROVM=/path/to/KubeMicroVM just uat-run`) the stack installs chart 1.0.12 and VM endpoints are off. Use the v1.0.12 suite with them. That run passes 52 of 63 cases: `INJ-08`, `AUTO-02`, `QS-07` and `MEM-07` fail because VM endpoints are not reachable without `M80_VM_ENDPOINTS=1`.
 
 Results land in `uat-results/`, of which `report.html` is the readable one. `uat/matrix.py` turns `output.xml` into the table below.
 
@@ -119,7 +127,7 @@ The variable is off by default because `-vm-tls-addr` is newer than the m80 imag
 
 Two containers, m80 and the operator, plus cert-manager and k3d's own. m80 is 8 MiB.
 
-An earlier version of this harness also ran floci, a full AWS emulator, purely so something would answer the one `sts:GetCallerIdentity` call the operator's startup gate makes. That cost 556 MiB of image and 190 MiB of memory to return a 400-byte XML document, so m80 answers it directly under `-serve-sts`. It is a shim rather than an emulation: every other STS action gets a 501 saying so.
+m80 answers the one `sts:GetCallerIdentity` call the operator's startup gate makes directly, under `-serve-sts`, so the harness needs no separate AWS emulator. It is a shim rather than an emulation: every other STS action gets a 501 saying so.
 
 The MicroVMs module in floci is not involved here either. It is a second implementation of the same API, for provisioning `AWS::Lambda::MicrovmImage` through CloudFormation, and the operator never takes the CloudFormation path.
 
@@ -139,7 +147,7 @@ Each of these is a difference between this harness and the EKS run the suite was
 
 **Credentials and the STS endpoint are set with `kubectl set env`.** Newer charts take extra variables through `extraEnvs`, but chart 1.0.12, which `up.sh` installs by default, templates only the keys it knows. `kubectl set env` after install works with both.
 
-**cert-manager is a prerequisite** and nothing in the UAT README says so. The operator chart declares `Certificate` and `Issuer` resources, and the install fails outright without the CRDs. Also [#52](https://github.com/codriverlabs/KubeMicroVM/issues/52).
+**cert-manager is a prerequisite** and nothing in the UAT README says so. The operator chart declares `Certificate` and `Issuer` resources, and the install fails outright without the CRDs.
 
 **The namespace label is `lambda.aws.amazon.com/manage-microvms=true`.** Undocumented, and the admission webhook rejects CRs without it.
 
@@ -184,11 +192,11 @@ None is m80 answering differently from real AWS.
 
 ### Cases that pass on some runs
 
-Five cases are listed as flaky. Either outcome is accepted, and the run reports which happened.
+Five cases are listed as flaky in `uat/expected-failures.txt`: `QS-07`, `MEM-07`, `RBAC-05`, `RBAC-06` and `Verify No Resources Remaining`. Either outcome is accepted, and the run reports which happened.
 
 **The endpoint race.** `QS-07`, `MEM-07` and `RBAC-05` wait up to 60 seconds for the CR's `.status.endpointUrl`. The operator's run call builds its response record with the state and endpoint arguments swapped, so `endpointUrl` reads `PENDING` until the next reconcile, about 60 seconds later. A case wins or loses by a second or two. This happens against real AWS too. `RBAC-06` reuses the pod `RBAC-05` creates, so the two flip together, and `Verify No Resources Remaining` fails when a case that lost the race leaves its resources behind.
 
-**VM endpoints.** `INJ-08`, `AUTO-02` and `QS-07` call `https://<uuid>.lambda-microvm.<region>.on.aws/` from the runner. With `M80_VM_ENDPOINTS=1`, m80 serves VM endpoints over HTTPS with a self-signed wildcard certificate (`-vm-tls-addr`), and a small DNS helper on the k3d network resolves those names to it, so the calls reach m80 rather than AWS.
+**VM endpoints.** `INJ-08`, `AUTO-02`, `QS-07` and `MEM-07` call `https://<uuid>.lambda-microvm.<region>.on.aws/` from the runner. With `M80_VM_ENDPOINTS=1`, m80 serves VM endpoints over HTTPS with a self-signed wildcard certificate (`-vm-tls-addr`), and a small DNS helper on the k3d network resolves those names to it, so the calls reach m80 rather than AWS. `INJ-08` and `AUTO-02` pass on every run; `QS-07` and `MEM-07` are flaky only because of the endpoint race above.
 
 <!-- matrix:end -->
 

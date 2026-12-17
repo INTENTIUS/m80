@@ -22,7 +22,7 @@ In order. The first that applies, wins.
 
 **5. If an honest answer would put invented data on the wire, refuse with 501 and say why.** Not the modelled error shape — a modelled error is m80 claiming the service said no. A 501 is m80 saying it does not know, which is a different and more useful statement.
 
-**The rule behind the rule: never invent a value a consumer could branch on.** That is what [#42](https://github.com/INTENTIUS/m80/issues/42) punished. Omitting, refusing and being idempotent are all recoverable — a client that hits them learns something true. A wrong invented value is not recoverable, because a client builds on it.
+**The rule behind the rule: never invent a value a consumer could branch on.** Guessing the per-VM endpoint punished exactly that. Omitting, refusing and being idempotent are all recoverable — a client that hits them learns something true. A wrong invented value is not recoverable, because a client builds on it.
 
 ## Where it has come up
 

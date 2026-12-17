@@ -27,8 +27,8 @@ instance serves every region.
 It emulates the control plane only: nothing fetches your artifact and nothing
 runs it. Before assuming a behaviour, read these two pages —
   https://intentius.github.io/m80/scope/       what it emulates and what it refuses
-  https://intentius.github.io/m80/unrecorded/  the seven places it answers something
-                                               it never observed, and the rule for it
+  https://intentius.github.io/m80/unrecorded/  every place it answers something it
+                                               never observed, and the rule for it
 
 Two things surprise people: terminated VMs stay listed, and an image cannot be
 deleted while a live VM references it. Both are recorded behaviour, not bugs.
@@ -46,7 +46,7 @@ deleted while a live VM references it. Both are recorded behaviour, not bugs.
 | [Lifecycle](docs/lifecycle.md) | The state machines, and the failure-injection levers |
 | [Conformance](docs/conformance.md) | The suite that gates it |
 | [floci](docs/floci.md) | Why CloudFormation emulation lives elsewhere |
-| [Issues](https://github.com/INTENTIUS/m80/issues) | What is planned or open — the only place that lives |
+| [Issues](https://github.com/INTENTIUS/m80/issues) | Open issues and bug reports |
 
 The full documentation site is at [intentius.github.io/m80](https://intentius.github.io/m80/).
 
@@ -67,4 +67,4 @@ just image-check     # build the image, run the conformance suite against it
 ./scripts/smoke.sh   # walk the quick start against the container
 ```
 
-Both run in CI on every pull request, so a walkthrough that stops working stops the build. The plan is tracked in [epic #22](https://github.com/INTENTIUS/m80/issues/22).
+Both run in CI on every pull request, so a walkthrough that stops working stops the build.
