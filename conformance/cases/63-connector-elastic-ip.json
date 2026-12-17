@@ -1,0 +1,179 @@
+{
+  "id": "connector-elastic-ip",
+  "params": {
+    "subnetId": "subnet-00000000000000001",
+    "securityGroupId": "sg-00000000000000001",
+    "operatorRoleArn": "arn:aws:iam::123456789012:role/m80-conformance-connector-operator"
+  },
+  "tags": [
+    "documented-only"
+  ],
+  "steps": [
+    {
+      "name": "create",
+      "operation": "CreateNetworkConnector",
+      "method": "POST",
+      "path": "/2026-04-04/network-connectors",
+      "body": {
+        "Name": "m80-conf-eip",
+        "Configuration": {
+          "VpcEgressConfiguration": {
+            "SubnetIds": [
+              "${subnetId}"
+            ],
+            "SecurityGroupIds": [
+              "${securityGroupId}"
+            ],
+            "AssociatedComputeResourceTypes": [
+              "MicroVm"
+            ],
+            "NetworkProtocol": "IPv4",
+            "ElasticIpConfiguration": {
+              "Type": "ServiceManaged"
+            }
+          }
+        },
+        "ClientToken": "m80-conformance-eip-token-01",
+        "OperatorRole": "${operatorRoleArn}"
+      },
+      "expect": {
+        "status": 202,
+        "bodyMatch": {
+          "Configuration": {
+            "VpcEgressConfiguration": {
+              "ElasticIpConfiguration": {
+                "Type": "ServiceManaged"
+              }
+            }
+          }
+        }
+      },
+      "capture": {
+        "connectorId": "Id"
+      }
+    },
+    {
+      "name": "get-until-active",
+      "operation": "GetNetworkConnector",
+      "method": "GET",
+      "path": "/2026-04-04/network-connectors/${connectorId}",
+      "expect": {
+        "status": 200,
+        "bodyMatch": {
+          "Configuration": {
+            "VpcEgressConfiguration": {
+              "ElasticIpConfiguration": {
+                "Type": "ServiceManaged"
+              }
+            }
+          }
+        }
+      },
+      "until": {
+        "path": "State",
+        "equals": "ACTIVE",
+        "timeoutSec": 900,
+        "intervalSec": 5
+      }
+    },
+    {
+      "name": "update-to-none",
+      "operation": "UpdateNetworkConnector",
+      "method": "PUT",
+      "path": "/2026-04-04/network-connectors/${connectorId}",
+      "body": {
+        "Configuration": {
+          "VpcEgressConfiguration": {
+            "SubnetIds": [
+              "${subnetId}"
+            ],
+            "SecurityGroupIds": [
+              "${securityGroupId}"
+            ],
+            "AssociatedComputeResourceTypes": [
+              "MicroVm"
+            ],
+            "NetworkProtocol": "IPv4",
+            "ElasticIpConfiguration": {
+              "Type": "None"
+            }
+          }
+        },
+        "ClientToken": "m80-conformance-eip-token-02",
+        "OperatorRole": "${operatorRoleArn}"
+      },
+      "expect": {
+        "status": 202,
+        "bodyMatch": {
+          "Version": 2,
+          "Configuration": {
+            "VpcEgressConfiguration": {
+              "ElasticIpConfiguration": {
+                "Type": "None"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "get-after-update",
+      "operation": "GetNetworkConnector",
+      "method": "GET",
+      "path": "/2026-04-04/network-connectors/${connectorId}",
+      "expect": {
+        "status": 200,
+        "bodyMatch": {
+          "LatestVersion": 2,
+          "Configuration": {
+            "VpcEgressConfiguration": {
+              "ElasticIpConfiguration": {
+                "Type": "None"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "create-bad-type",
+      "operation": "CreateNetworkConnector",
+      "method": "POST",
+      "path": "/2026-04-04/network-connectors",
+      "body": {
+        "Name": "m80-conf-eip-bad",
+        "Configuration": {
+          "VpcEgressConfiguration": {
+            "SubnetIds": [
+              "${subnetId}"
+            ],
+            "SecurityGroupIds": [
+              "${securityGroupId}"
+            ],
+            "AssociatedComputeResourceTypes": [
+              "MicroVm"
+            ],
+            "NetworkProtocol": "IPv4",
+            "ElasticIpConfiguration": {
+              "Type": "Static"
+            }
+          }
+        },
+        "ClientToken": "m80-conformance-eip-token-03",
+        "OperatorRole": "${operatorRoleArn}"
+      },
+      "expect": {
+        "errorType": "ValidationException"
+      }
+    },
+    {
+      "name": "delete",
+      "operation": "DeleteNetworkConnector",
+      "method": "DELETE",
+      "path": "/2026-04-04/network-connectors/${connectorId}",
+      "expect": {
+        "status": 202
+      }
+    }
+  ]
+}

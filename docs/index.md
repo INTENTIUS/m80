@@ -14,7 +14,7 @@ Only the control plane is emulated. A MicroVM is a record with a state machine a
 
 ## Status
 
-m80 serves all 29 operations of the API. Every pull request runs the [conformance suite](conformance.md) against recordings from live AWS and runs [KubeMicroVM's own UAT suite](kubemicrovm.md#pass-matrix) against a fresh build.
+m80 serves all 30 operations of the API. Every pull request runs the [conformance suite](conformance.md) against recordings from live AWS and runs [KubeMicroVM's own UAT suite](kubemicrovm.md#pass-matrix) against a fresh build.
 
 ## Pages
 

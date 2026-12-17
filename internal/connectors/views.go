@@ -19,18 +19,23 @@ const AccountID = "000000000000"
 // configView renders the configuration union. Only VpcEgressConfiguration
 // exists in it today.
 func configView(c VpcEgress) map[string]any {
-	return map[string]any{
-		"VpcEgressConfiguration": map[string]any{
-			"SubnetIds":                      strs(c.SubnetIds),
-			"SecurityGroupIds":               strs(c.SecurityGroupIds),
-			"NetworkProtocol":                c.NetworkProtocol,
-			"AssociatedComputeResourceTypes": strs(c.AssociatedComputeResourceTypes),
-		},
+	vpc := map[string]any{
+		"SubnetIds":                      strs(c.SubnetIds),
+		"SecurityGroupIds":               strs(c.SecurityGroupIds),
+		"NetworkProtocol":                c.NetworkProtocol,
+		"AssociatedComputeResourceTypes": strs(c.AssociatedComputeResourceTypes),
 	}
+	if c.ElasticIpType != "" {
+		vpc["ElasticIpConfiguration"] = map[string]any{"Type": c.ElasticIpType}
+	}
+	return map[string]any{"VpcEgressConfiguration": vpc}
 }
 
 // base is CreateNetworkConnectorResponse and DeleteNetworkConnectorResponse:
 // Arn, Name, Id, Configuration, OperatorRole, State.
+//
+// Each also carries Version and VersionArn, the latest version's: the model
+// adds both to all four responses.
 func base(c Connector) map[string]any {
 	return map[string]any{
 		"Arn":           c.Arn,
@@ -39,19 +44,76 @@ func base(c Connector) map[string]any {
 		"Configuration": configView(c.Config),
 		"OperatorRole":  c.OperatorRole,
 		"State":         c.State,
+		"Version":       c.Latest(),
+		"VersionArn":    c.VersionArn(c.Latest()),
 	}
 }
 
 // detail is GetNetworkConnectorResponse. Version, StateReasonCode and the
 // LastUpdateStatus trio appear only once they have values.
+//
+// Unqualified, it reports Version as the current version and LatestVersion
+// and LatestVersionArn, and no VersionArn: the model says VersionArn is
+// populated only for a version-qualified identifier.
 func detail(c Connector) map[string]any {
 	out := base(c)
+	delete(out, "VersionArn")
+	out["LatestVersion"] = c.Latest()
+	out["LatestVersionArn"] = c.VersionArn(c.Latest())
 	putTime(out, "LastModified", c.LastModified)
 	putStr(out, "StateReason", c.StateReason)
 	putStr(out, "StateReasonCode", c.StateReasonCode)
 	putStr(out, "LastUpdateStatus", c.LastUpdateStatus)
 	putStr(out, "LastUpdateStatusReason", c.LastUpdateStatusReason)
 	putStr(out, "LastUpdateStatusReasonCode", c.LastUpdateStatusReasonCode)
+	return out
+}
+
+// detailAt is GetNetworkConnectorResponse for a version-qualified identifier:
+// that version's configuration, role and state, with VersionArn and Version
+// and no LatestVersion members. The status members describe the latest
+// update, so only the latest version carries them.
+func detailAt(c Connector, n int64) map[string]any {
+	if n == c.Latest() {
+		out := detail(c)
+		delete(out, "LatestVersion")
+		delete(out, "LatestVersionArn")
+		out["VersionArn"] = c.VersionArn(n)
+		return out
+	}
+	v := c.Versions[n-1]
+	out := map[string]any{
+		"Arn":           c.Arn,
+		"Name":          c.Name,
+		"Id":            c.ID,
+		"Configuration": configView(v.Config),
+		"OperatorRole":  v.OperatorRole,
+		"State":         c.VersionState(n),
+		"Version":       n,
+		"VersionArn":    c.VersionArn(n),
+	}
+	putTime(out, "LastModified", &v.Created)
+	return out
+}
+
+// versionSummary is NetworkConnectorVersionSummary.
+func versionSummary(c Connector, n int64) map[string]any {
+	out := map[string]any{
+		"Arn":        c.Arn,
+		"VersionArn": c.VersionArn(n),
+		"Name":       c.Name,
+		"Id":         c.ID,
+		"Version":    n,
+		"State":      c.VersionState(n),
+	}
+	if n == c.Latest() {
+		putStr(out, "StateReason", c.StateReason)
+		putStr(out, "StateReasonCode", c.StateReasonCode)
+		putTime(out, "LastModified", c.LastModified)
+	}
+	if _, ok := out["LastModified"]; !ok {
+		out["LastModified"] = c.Versions[n-1].Created.UTC().Format(time.RFC3339)
+	}
 	return out
 }
 
@@ -68,11 +130,13 @@ func updated(c Connector) map[string]any {
 // summary is NetworkConnectorSummary, the only shape carrying Type.
 func summary(c Connector) map[string]any {
 	out := map[string]any{
-		"Arn":   c.Arn,
-		"Name":  c.Name,
-		"Id":    c.ID,
-		"Type":  TypeVpcEgress,
-		"State": c.State,
+		"Arn":              c.Arn,
+		"Name":             c.Name,
+		"Id":               c.ID,
+		"Type":             TypeVpcEgress,
+		"State":            c.State,
+		"LatestVersion":    c.Latest(),
+		"LatestVersionArn": c.VersionArn(c.Latest()),
 	}
 	putTime(out, "LastModified", c.LastModified)
 	return out

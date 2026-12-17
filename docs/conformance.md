@@ -5,7 +5,7 @@ One HTTP-level suite holds m80 and floci's MicroVMs module to the same contract.
 | Target | Purpose | Where it stands |
 |--------|---------|-----------------|
 | Real AWS | Records fixtures and checks the suite itself. Run by hand; needs an account and costs money | Recorded 2026-07-29, 07-30, 08-01 and 08-06 |
-| m80 | The full suite: every operation, lifecycle path and error | 101 checks, 0 failures, 29/29 operations |
+| m80 | The full suite: every operation, lifecycle path and error | 101 checks, 0 failures, 30/30 operations |
 | floci module | The CloudFormation-sufficient subset | 26 checks at `-tier load-bearing` |
 
 Each case records whether a behaviour is backed by a fixture or by the docs alone. Every run reports coverage against the operation inventory.

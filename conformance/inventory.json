@@ -605,6 +605,7 @@
       "responseCode": 202,
       "errors": [
         "InvalidParameterValueException",
+        "NetworkConnectorLimitExceededException",
         "ResourceConflictException",
         "ResourceNotFoundException",
         "ServiceException",
@@ -710,7 +711,9 @@
           "Id": "NetworkConnectorId",
           "Name": "NetworkConnectorName",
           "OperatorRole": "NetworkConnectorRoleArn",
-          "State": "NetworkConnectorState"
+          "State": "NetworkConnectorState",
+          "Version": "NetworkConnectorVersion",
+          "VersionArn": "NetworkConnectorArn"
         },
         "required": [
           "Arn",
@@ -850,7 +853,9 @@
           "Id": "NetworkConnectorId",
           "Name": "NetworkConnectorName",
           "OperatorRole": "NetworkConnectorRoleArn",
-          "State": "NetworkConnectorState"
+          "State": "NetworkConnectorState",
+          "Version": "NetworkConnectorVersion",
+          "VersionArn": "NetworkConnectorArn"
         },
         "required": [
           "Arn",
@@ -959,12 +964,15 @@
           "LastUpdateStatus": "NetworkConnectorLastUpdateStatus",
           "LastUpdateStatusReason": "NetworkConnectorLastUpdateStatusReason",
           "LastUpdateStatusReasonCode": "NetworkConnectorLastUpdateStatusReasonCode",
+          "LatestVersion": "NetworkConnectorVersion",
+          "LatestVersionArn": "NetworkConnectorArn",
           "Name": "NetworkConnectorName",
           "OperatorRole": "NetworkConnectorRoleArn",
           "State": "NetworkConnectorState",
           "StateReason": "String",
           "StateReasonCode": "NetworkConnectorStateReasonCode",
-          "Version": "NetworkConnectorVersion"
+          "Version": "NetworkConnectorVersion",
+          "VersionArn": "NetworkConnectorArn"
         },
         "required": [
           "Arn",
@@ -1249,7 +1257,7 @@
         "type": "string",
         "min": 1,
         "max": 140,
-        "pattern": "(arn:aws[a-zA-Z-]*:lambda:(eusc-)?[a-z]{2}((-gov)|(-iso([a-z]?)))?-[a-z]+-\\d{1}:\\d{12}:network-connector:[a-zA-Z0-9-_]+(:[1-9]|[1-9][0-9]+)?)"
+        "pattern": "(arn:aws[a-zA-Z-]*:lambda:(eusc-)?[a-z]{2}((-gov)|(-iso([a-z]?)))?-[a-z]+-\\d{1}:\\d{12}:network-connector:[a-zA-Z0-9-_]+(:[1-9][0-9]*)?)"
       },
       "NetworkConnectorConfiguration": {
         "type": "structure",
@@ -1302,7 +1310,7 @@
         "type": "string",
         "min": 1,
         "max": 140,
-        "pattern": "(arn:aws[a-zA-Z-]*:lambda:(eusc-)?[a-z]{2}((-gov)|(-iso([a-z]?)))?-[a-z]+-\\d{1}:\\d{12}:network-connector:[a-zA-Z0-9-_]+(:[1-9]|[1-9][0-9]+)?)|[a-zA-Z0-9_-]{1,64}"
+        "pattern": "(arn:aws[a-zA-Z-]*:lambda:(eusc-)?[a-z]{2}((-gov)|(-iso([a-z]?)))?-[a-z]+-\\d{1}:\\d{12}:network-connector:[a-zA-Z0-9-_]+(:[1-9][0-9]*)?)|[a-zA-Z0-9_-]{1,64}"
       },
       "NetworkConnectorRoleArn": {
         "type": "string",
@@ -1320,7 +1328,7 @@
         "type": "list",
         "element": "NetworkConnectorSecurityGroupId",
         "min": 0,
-        "max": 5
+        "max": 16
       },
       "NetworkConnectorState": {
         "type": "string",
@@ -1365,6 +1373,8 @@
           "Arn": "NetworkConnectorArn",
           "Id": "NetworkConnectorId",
           "LastModified": "CoreTimestamp",
+          "LatestVersion": "NetworkConnectorVersion",
+          "LatestVersionArn": "NetworkConnectorArn",
           "Name": "NetworkConnectorName",
           "State": "NetworkConnectorState",
           "Type": "NetworkConnectorType"
@@ -1401,7 +1411,7 @@
       },
       "NetworkConnectorVersion": {
         "type": "long",
-        "min": 0
+        "min": 1
       },
       "NetworkConnectorVersionSummary": {
         "type": "structure",
@@ -1435,6 +1445,7 @@
         "type": "structure",
         "members": {
           "AssociatedComputeResourceTypes": "AssociatedComputeResourceTypesList",
+          "ElasticIpConfiguration": "ElasticIpConfiguration",
           "NetworkProtocol": "NetworkProtocol",
           "SecurityGroupIds": "NetworkConnectorSecurityGroupIds",
           "SubnetIds": "NetworkConnectorSubnetIds"
@@ -1784,7 +1795,9 @@
           "LastUpdateStatusReason": "NetworkConnectorLastUpdateStatusReason",
           "Name": "NetworkConnectorName",
           "OperatorRole": "NetworkConnectorRoleArn",
-          "State": "NetworkConnectorState"
+          "State": "NetworkConnectorState",
+          "Version": "NetworkConnectorVersion",
+          "VersionArn": "NetworkConnectorArn"
         },
         "required": [
           "Arn",
