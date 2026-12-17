@@ -284,3 +284,49 @@ func TestConnectorInUseFollowsTheVM(t *testing.T) {
 		t.Error("InUse true after the VM terminated")
 	}
 }
+
+// SHELL_INGRESS is a managed connector the developer guide documents, alone
+// or beside HTTP_INGRESS (#117). Only the exact managed ARN in the VM's own
+// region grants it; ALL_INGRESS, which neither the model nor the guide
+// names, grants no shell.
+func TestHasIngressReadsTheManagedConnectors(t *testing.T) {
+	managed := func(reg, kind string) string {
+		return "arn:aws:lambda:" + reg + ":aws:network-connector:aws-network-connector:" + kind
+	}
+	cases := []struct {
+		name            string
+		ingress         []string
+		wantHTTP, shell bool
+	}{
+		{"default", nil, true, false},
+		{"shell alone", []string{managed(region, "SHELL_INGRESS")}, false, true},
+		{"http and shell", []string{managed(region, "HTTP_INGRESS"), managed(region, "SHELL_INGRESS")}, true, true},
+		{"all ingress", []string{managed(region, "ALL_INGRESS")}, false, false},
+		{"no ingress", []string{managed(region, "NO_INGRESS")}, false, false},
+		{"shell in another region", []string{managed("eu-west-1", "SHELL_INGRESS")}, false, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			h := newHarness(t, stubImages{runnable: true})
+			body := map[string]any{}
+			if c.ingress != nil {
+				body["ingressNetworkConnectors"] = c.ingress
+			}
+			code, doc := h.runWith(t, body)
+			if code != http.StatusOK {
+				t.Fatalf("status %d (%v)", code, doc)
+			}
+			id := doc["microvmId"].(string)
+			if got := h.svc.HasIngress(region, id, "HTTP_INGRESS"); got != c.wantHTTP {
+				t.Errorf("HTTP_INGRESS %v, want %v", got, c.wantHTTP)
+			}
+			if got := h.svc.HasIngress(region, id, "SHELL_INGRESS"); got != c.shell {
+				t.Errorf("SHELL_INGRESS %v, want %v", got, c.shell)
+			}
+		})
+	}
+	h := newHarness(t, stubImages{runnable: true})
+	if h.svc.HasIngress(region, "microvm-missing", "SHELL_INGRESS") {
+		t.Error("a missing VM has ingress")
+	}
+}
