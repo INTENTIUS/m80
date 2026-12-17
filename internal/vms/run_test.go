@@ -9,20 +9,6 @@ import (
 	"github.com/intentius/m80/internal/connectors"
 )
 
-// versionedImages is stubImages that also knows its versions, as an
-// ImageResolver implementing VersionResolver does.
-type versionedImages struct {
-	stubImages
-	versions map[string]bool
-}
-
-func (v versionedImages) ResolveRunnableVersion(region, identifier, version string) (string, bool) {
-	if identifier != imgArn || !v.versions[version] {
-		return "", false
-	}
-	return imgArn, true
-}
-
 func (h *harness) runWith(t *testing.T, body map[string]any) (int, map[string]any) {
 	t.Helper()
 	if _, ok := body["imageIdentifier"]; !ok {
@@ -69,7 +55,7 @@ func TestRunAcceptsTheLatestVersionByName(t *testing.T) {
 }
 
 func TestRunHonoursAnOlderVersion(t *testing.T) {
-	h := newHarness(t, versionedImages{stubImages{runnable: true}, map[string]bool{"0.9": true, "1.0": true}})
+	h := newHarness(t, stubImages{runnable: true, older: map[string]bool{"0.9": true}})
 	code, doc := h.runWith(t, map[string]any{"imageVersion": "0.9"})
 	if code != http.StatusOK || doc["imageVersion"] != "0.9" {
 		t.Fatalf("status %d imageVersion %v, want 200 and 0.9", code, doc["imageVersion"])

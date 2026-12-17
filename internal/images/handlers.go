@@ -330,11 +330,14 @@ func (h *handlers) delete(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if h.vms.HasRunningVMs(region, imageARN(region, img.Name)) {
+	arn := imageARN(region, img.Name)
+	state, err := h.svc.Delete(img, func() bool { return h.vms.HasRunningVMs(region, arn) })
+	switch err {
+	case nil:
+	case ErrImageInUse:
 		badRequest(w, "Cannot delete microvm image with running microvms.")
 		return
-	}
-	if state, err := h.svc.Delete(img); err != nil {
+	default:
 		badRequest(w, "Cannot delete MicroVM image in its current state: "+state)
 		return
 	}

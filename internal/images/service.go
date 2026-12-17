@@ -135,7 +135,7 @@ func cloneStrings(in []string) []string {
 	return append([]string{}, in...)
 }
 
-// ResolveRunnable implements the vms package's ImageResolver: an image that
+// ResolveRunnable reports the newest version a VM could run: an image that
 // exists but has no version that finished building cannot back a VM, so a
 // run against a still-CREATING image is a miss rather than a VM that would
 // never start.
@@ -152,8 +152,8 @@ func (s *Service) ResolveRunnable(region, identifier string) (string, string, bo
 	return imageARN(region, img.Name), *img.LatestActive, true
 }
 
-// ResolveRunnableVersion implements the vms package's VersionResolver: the
-// image ARN when the image has this version, its build finished, and it is
+// ResolveRunnableVersion reports whether a VM could run one named version:
+// the image ARN when the image has this version, its build finished, and it is
 // not draining. Read under the lock, as the build timers write those fields.
 func (s *Service) ResolveRunnableVersion(region, identifier, version string) (string, bool) {
 	img, ok := s.Get(region, identifier)
@@ -166,6 +166,43 @@ func (s *Service) ResolveRunnableVersion(region, identifier, version string) (st
 		return "", false
 	}
 	return imageARN(region, img.Name), true
+}
+
+// RunOn implements the vms package's ImageResolver. It resolves the image
+// and version a VM would run — the newest built version when version is
+// empty — and calls launch while still holding the images lock, so a delete
+// cannot mark the image between the resolution and the VM being published
+// (#70). An image already DELETING is not there to run.
+//
+// Lock order: the images lock is taken before the vms lock and never after
+// it. launch takes the vms lock; Delete holds the images lock and asks vms,
+// which takes the vms lock. Nothing in vms calls into images while holding
+// its own lock.
+func (s *Service) RunOn(region, identifier, version string, launch func(arn, version string, memoryMiB int)) (imageFound, versionFound bool) {
+	img, ok := s.Get(region, identifier)
+	if !ok {
+		return false, false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	// UNRECORDED: run-deleting-image — reuse-recorded
+	// A run against an image that is draining. Never recorded; it answers as
+	// an image with nothing to run, the recorded RunMicrovm miss, since a VM
+	// started now would outlive the image it runs on.
+	if img.State == StateDeleting || img.LatestActive == nil {
+		return false, false
+	}
+	if version == "" {
+		version = *img.LatestActive
+	} else if version != *img.LatestActive && !img.runnableLocked(version) {
+		return true, false
+	}
+	memory := img.MemoryMiB
+	if memory == 0 {
+		memory = DefaultMemoryMiB
+	}
+	launch(imageARN(region, img.Name), version, memory)
+	return true, true
 }
 
 // runnableLocked reports whether a VM could run this version. The version's
@@ -197,6 +234,7 @@ var (
 	ErrImageBuilding   = errors.New("image is building")
 	ErrImageUpdating   = errors.New("image is updating")
 	ErrVersionNotFound = errors.New("version not found")
+	ErrImageInUse      = errors.New("image has running microvms")
 )
 
 // Create mints an image and its first version, then starts the build. The
@@ -479,9 +517,17 @@ func (s *Service) DeleteVersion(img *Image, version string) (state string, err e
 // existing. An image with a version still building is refused with
 // ErrImageBuilding and the image's state, checked under the same lock as
 // the mark.
-func (s *Service) Delete(img *Image) (state string, err error) {
+//
+// inUse reports whether a VM still runs off the image, and is asked under the
+// images lock, so no run can publish a VM between the check and the mark:
+// RunOn holds the same lock across its launch (#70). It takes the vms lock,
+// which is the lock order RunOn states.
+func (s *Service) Delete(img *Image, inUse func() bool) (state string, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if inUse != nil && inUse() {
+		return img.State, ErrImageInUse
+	}
 	if img.Building() {
 		return img.State, ErrImageBuilding
 	}

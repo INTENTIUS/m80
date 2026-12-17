@@ -2,6 +2,7 @@ package vms
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"regexp"
@@ -11,16 +12,6 @@ import (
 	"github.com/intentius/m80/internal/api"
 	"github.com/intentius/m80/internal/limits"
 )
-
-// VersionResolver is the optional half of ImageResolver: whether one named
-// version of an image is there to run. An ImageResolver without it can only
-// say which version is the newest runnable one, so RunMicrovm then accepts
-// exactly that version and refuses any other.
-type VersionResolver interface {
-	// ResolveRunnableVersion returns the image ARN when the image has this
-	// version and its build finished, or false.
-	ResolveRunnableVersion(region, identifier, version string) (arn string, ok bool)
-}
 
 // ConnectorResolver is what vms needs from connectors: does a network
 // connector the caller named exist. The id it returns is what a VM records,
@@ -216,60 +207,12 @@ func (h *handlers) run(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	identifier := *req.ImageIdentifier
-	arn, version, ok := h.images.ResolveRunnable(region, identifier)
-	if !ok {
-		// Recorded: RunMicrovm reports the missing *version*, not the missing
-		// image, even when the image itself does not exist. It reads as the
-		// service resolving an image to a runnable version and failing at the
-		// second step regardless of which one was really absent.
-		notFound(w, "No active version found for MicroVM image "+identifier)
-		return
-	}
-	if req.ImageVersion != nil && *req.ImageVersion != version {
-		want := *req.ImageVersion
-		found := false
-		if vr, can := h.images.(VersionResolver); can {
-			arn, found = vr.ResolveRunnableVersion(region, identifier, want)
-		}
-		if !found {
-			// UNRECORDED: run-missing-version — reuse-recorded
-			// A version the image does not have, or has not built. The
-			// recorded GetMicrovmImageVersion not-found names both the image
-			// and the version, and is reused rather than a new string coined.
-			notFound(w, "MicroVMImage not found for MicroVMImage: "+identifier+", Version: "+want)
-			return
-		}
-		version = want
-	}
-
-	connectorIDs, ok := h.resolveConnectors(w, region, req.IngressNetworkConnectors, req.EgressNetworkConnectors)
-	if !ok {
-		return
-	}
-
-	// The account ceiling, checked after the image resolves so a run against
-	// a missing image still reports the missing image.
-	memory := h.images.MemoryMiB(region, identifier)
-	if h.quota != nil {
-		allocated, live := h.svc.Allocated(region)
-		if !h.quota.AllowMemory(allocated, memory) || !h.quota.AllowMicrovm(live) {
-			limits.ExplainQuota(Log, allocated, memory, h.quota.CeilingMiB())
-			limits.WriteQuotaExceeded(w, "")
-			return
-		}
-	}
-
 	spec := Spec{
-		ImageArn:         arn,
-		ImageVersion:     version,
-		MemoryMiB:        memory,
 		ExecutionRoleArn: req.ExecutionRoleArn,
 		KmsKeyIdentifier: req.KmsKeyIdentifier,
 		RunHookPayload:   req.RunHookPayload,
 		Logging:          append(json.RawMessage(nil), req.Logging...),
 		ClientToken:      token,
-		ConnectorIDs:     connectorIDs,
 		Ingress:          append([]string(nil), req.IngressNetworkConnectors...),
 		Egress:           append([]string(nil), req.EgressNetworkConnectors...),
 	}
@@ -283,35 +226,81 @@ func (h *handlers) run(w http.ResponseWriter, r *http.Request) {
 			SuspendedDurationSeconds: p.SuspendedDurationSeconds,
 		}
 	}
-	vm := h.svc.Run(region, spec)
+	identifier := *req.ImageIdentifier
+	version := ""
+	if req.ImageVersion != nil {
+		version = *req.ImageVersion
+	}
+
+	// The image is resolved, the account ceiling checked and the VM published
+	// as one step: images holds its lock across launch, and RunWithin holds
+	// the vms lock across the quota check and the publish (#70).
+	// Connectors are resolved after the image, so a missing image keeps its
+	// recorded answer whatever else is wrong; they need no lock of their own
+	// held, since deleting a connector does not wait for its VMs.
+	var vm *VM
+	var runErr error
+	missingConnector := ""
+	imageFound, versionFound := h.images.RunOn(region, identifier, version, func(arn, version string, memoryMiB int) {
+		ids, missing := h.resolveConnectors(region, req.IngressNetworkConnectors, req.EgressNetworkConnectors)
+		if missing != "" {
+			missingConnector = missing
+			return
+		}
+		spec.ImageArn, spec.ImageVersion, spec.MemoryMiB = arn, version, memoryMiB
+		spec.ConnectorIDs = ids
+		vm, runErr = h.svc.RunWithin(region, spec, h.quota)
+	})
+	switch {
+	case !imageFound:
+		// Recorded: RunMicrovm reports the missing *version*, not the missing
+		// image, even when the image itself does not exist. It reads as the
+		// service resolving an image to a runnable version and failing at the
+		// second step regardless of which one was really absent.
+		notFound(w, "No active version found for MicroVM image "+identifier)
+		return
+	case !versionFound:
+		// UNRECORDED: run-missing-version — reuse-recorded
+		// A version the image does not have, or has not built. The
+		// recorded GetMicrovmImageVersion not-found names both the image
+		// and the version, and is reused rather than a new string coined.
+		notFound(w, "MicroVMImage not found for MicroVMImage: "+identifier+", Version: "+version)
+		return
+	}
+	if missingConnector != "" {
+		// UNRECORDED: run-missing-connector — reuse-recorded
+		// A connector that does not exist. The recorded connector not-found
+		// wording is reused, in this family's lowercase message with
+		// resourceId and resourceType, as every Lambda Microvms not-found
+		// carries them.
+		notFound(w, "Network connector not found for: "+h.svc.Connectors.ConnectorARN(region, missingConnector))
+		return
+	}
+	var qe *QuotaError
+	if errors.As(runErr, &qe) {
+		limits.ExplainQuota(Log, qe.AllocatedMiB, qe.WantMiB, h.quota.CeilingMiB())
+		limits.WriteQuotaExceeded(w, "")
+		return
+	}
 	api.WriteJSON(w, http.StatusOK, detail(h.svc.Snapshot(vm)))
 }
 
 // resolveConnectors checks every connector the request names exists, and
-// returns the ids of the caller's own ones for the VM to record. Managed
-// connectors belong to the service and are always there.
-func (h *handlers) resolveConnectors(w http.ResponseWriter, region string, lists ...[]string) ([]string, bool) {
-	var ids []string
+// returns the ids of the caller's own ones for the VM to record, or the first
+// identifier that names nothing. Managed connectors belong to the service and
+// are always there.
+func (h *handlers) resolveConnectors(region string, lists ...[]string) (ids []string, missing string) {
 	for _, list := range lists {
 		for _, identifier := range list {
-			if isManagedConnector(identifier) {
-				continue
-			}
-			if h.svc.Connectors == nil {
+			if isManagedConnector(identifier) || h.svc.Connectors == nil {
 				continue
 			}
 			id, ok := h.svc.Connectors.ResolveConnector(region, identifier)
 			if !ok {
-				// UNRECORDED: run-missing-connector — reuse-recorded
-				// A connector that does not exist. The recorded connector
-				// not-found wording is reused, in this family's lowercase
-				// message with resourceId and resourceType, as every
-				// Lambda Microvms not-found carries them.
-				notFound(w, "Network connector not found for: "+h.svc.Connectors.ConnectorARN(region, identifier))
-				return nil, false
+				return nil, identifier
 			}
 			ids = append(ids, id)
 		}
 	}
-	return ids, true
+	return ids, ""
 }

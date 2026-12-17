@@ -26,7 +26,7 @@ In order. The first that applies, wins.
 
 ## Where it has come up
 
-Fourteen places. Each is marked in the source with `UNRECORDED: <id> — <disposition>` at the line that decides, and `internal/unrecorded_test.go` fails if this table and those markers disagree.
+Fifteen places. Each is marked in the source with `UNRECORDED: <id> — <disposition>` at the line that decides, and `internal/unrecorded_test.go` fails if this table and those markers disagree.
 
 | Id | Situation | Disposition | What m80 does |
 |----|-----------|-------------|----------------|
@@ -40,6 +40,7 @@ Fourteen places. Each is marked in the source with `UNRECORDED: <id> — <dispos
 | `idle-policy-required` | An `idlePolicy` missing members on `RunMicrovm` | follow-the-model | 400 `ValidationException` naming every missing member in one message: `maxIdleDurationSeconds`, `suspendedDurationSeconds`, `autoResumeEnabled`, in the model's required order. The model marks all three required. No fixture holds the combined refusal |
 | `run-constraints` | `RunMicrovm` values outside the model's bounds | follow-the-model | 400 `ValidationException` for each trait on `RunMicrovmRequest`'s shapes: `idlePolicy.maxIdleDurationSeconds` at least 60, `suspendedDurationSeconds` at least 0, `maximumDurationInSeconds` 1 to 28800, string lengths and patterns on `imageVersion`, `executionRoleArn`, `kmsKeyIdentifier`, `runHookPayload` (4096, the trait, not the 16,384 its documentation gives) and `clientToken`, at most 10 connectors a direction. Every failure goes in one message in the constraint layer's recorded wording, ordered by the model's members |
 | `run-missing-version` | `RunMicrovm` naming an `imageVersion` the image does not have, or has not built | reuse-recorded | 404 `ResourceNotFoundException` with the recorded `GetMicrovmImageVersion` message, `MicroVMImage not found for MicroVMImage: <image>, Version: <version>`. A missing image still gets the recorded `No active version found` message |
+| `run-deleting-image` | `RunMicrovm` against an image that is `DELETING` | reuse-recorded | 404 with the recorded `No active version found for MicroVM image` message, as an image with nothing to run. A VM started then would outlive its image, and an image delete refuses while VMs run |
 | `run-missing-connector` | `RunMicrovm` naming a network connector that does not exist | reuse-recorded | 404 `ResourceNotFoundException`, `Network connector not found for: <arn>` as the recorded connector not-found words it, with this family's lowercase `message`, `resourceId` and `resourceType`. Service-managed connectors (`…:aws:network-connector:aws-network-connector:<NAME>`) are accepted under any name |
 | `run-request-echo` | What `RunMicrovm` and `GetMicrovm` report for members the run set | follow-the-model | `executionRoleArn`, `kmsKeyIdentifier`, `maximumDurationInSeconds` and both connector lists come back as sent, and `maximumDurationInSeconds` is the session cap. Named connectors replace the managed default rather than joining it; `kmsKeyIdentifier` appears only when sent |
 | `run-client-token` | `RunMicrovm` repeating a `clientToken` | follow-the-model | 200 with the VM the first call made, and no second VM. The model marks the member an idempotency token. A retry whose other members differ gets the same answer; what the service says to that was never seen |

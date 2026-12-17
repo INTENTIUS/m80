@@ -21,19 +21,25 @@ const (
 )
 
 // stubImages resolves one image, or nothing when runnable is false — which is
-// how a still-building image looks to vms.
-type stubImages struct{ runnable bool }
+// how a still-building image looks to vms. Its versions are 1.0, the newest,
+// plus any listed in older.
+type stubImages struct {
+	runnable bool
+	older    map[string]bool
+}
 
-func (s stubImages) MemoryMiB(region, identifier string) int { return 2048 }
-
-func (s stubImages) ResolveRunnable(region, identifier string) (string, string, bool) {
-	if !s.runnable {
-		return "", "", false
+func (s stubImages) RunOn(region, identifier, version string, launch func(arn, version string, memoryMiB int)) (bool, bool) {
+	if !s.runnable || (identifier != imgArn && identifier != "img") {
+		return false, false
 	}
-	if identifier != imgArn && identifier != "img" {
-		return "", "", false
+	if version == "" {
+		version = "1.0"
 	}
-	return imgArn, "1.0", true
+	if version != "1.0" && !s.older[version] {
+		return true, false
+	}
+	launch(imgArn, version, 2048)
+	return true, true
 }
 
 type harness struct {

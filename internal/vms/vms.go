@@ -217,14 +217,35 @@ func (s *Service) ByClientToken(region, token string) (*VM, bool) {
 	return vm, ok
 }
 
-// Run creates a VM in PENDING and schedules it into RUNNING. The session cap
-// is armed here and never re-armed: it bounds total life from launch,
-// regardless of how the VM spends it.
-//
-// A spec carrying a clientToken already used in this region returns the VM
-// that token made instead. The check and the claim are one step under the
-// lock, so two concurrent retries cannot both launch.
+// Run is RunWithin with no account ceiling.
 func (s *Service) Run(region string, spec Spec) *VM {
+	vm, _ := s.RunWithin(region, spec, nil)
+	return vm
+}
+
+// QuotaError is RunWithin's refusal: the run would take the account past its
+// ceiling. It carries the numbers for the diagnostic log.
+type QuotaError struct{ AllocatedMiB, WantMiB int }
+
+func (e *QuotaError) Error() string { return "account quota exceeded" }
+
+// RunWithin creates a VM in PENDING and schedules it into RUNNING, if the
+// account ceiling has room for it. The session cap is armed here and never
+// re-armed: it bounds total life from launch, regardless of how the VM spends
+// it.
+//
+// The clientToken lookup, the quota check and the publish happen under one
+// acquisition of mu (#70). Checked and then created in two steps, two
+// concurrent runs could both pass a ceiling only one fits under, or two
+// retries with one token both launch.
+//
+// Lock order: the images lock, when held, is taken before mu and never after
+// it. The RunMicrovm handler calls this from inside images.Service.RunOn,
+// which holds the images lock so the image cannot start deleting until the VM
+// is published; an image delete holds the images lock and then asks
+// HasRunningVMs, which takes mu. Nothing here calls into images while holding
+// mu. The quota's own lock and the store's are leaves, taken under mu.
+func (s *Service) RunWithin(region string, spec Spec, quota Quota) (*VM, error) {
 	id := "microvm-" + newUUID()
 	now := s.clock.Now()
 	duration := spec.MaximumDurationSeconds
@@ -253,22 +274,25 @@ func (s *Service) Run(region string, spec Spec) *VM {
 		// The endpoint hostname is a bare UUID, not the microvm- prefixed id.
 		Endpoint: newUUID() + ".lambda-microvm." + region + ".on.aws",
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if spec.ClientToken != "" {
-		s.mu.Lock()
-		key := tokenKey(region, spec.ClientToken)
-		if earlier, ok := s.tokens[key]; ok {
-			s.mu.Unlock()
-			return earlier
+		if earlier, ok := s.tokens[tokenKey(region, spec.ClientToken)]; ok {
+			return earlier, nil
 		}
-		s.tokens[key] = vm
-		s.mu.Unlock()
 	}
-	// Read the sequence before publishing. After Put the VM is reachable from
-	// List and Get, so another goroutine may be inside Suspend or Terminate
-	// writing stateSeq while this reads it — a narrow window, and a real one.
-	seq := vm.stateSeq
+	if quota != nil {
+		allocated, live := s.allocatedLocked(region)
+		if !quota.AllowMemory(allocated, spec.MemoryMiB) || !quota.AllowMicrovm(live) {
+			return nil, &QuotaError{AllocatedMiB: allocated, WantMiB: spec.MemoryMiB}
+		}
+	}
+	if spec.ClientToken != "" {
+		s.tokens[tokenKey(region, spec.ClientToken)] = vm
+	}
+	// Published under the lock, so the next run's quota count sees it.
 	s.collection(region).Put(id, vm)
-
+	seq := vm.stateSeq
 	s.clock.After(s.Transition, func() {
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -278,7 +302,7 @@ func (s *Service) Run(region string, spec Spec) *VM {
 		s.enterRunningLocked(vm)
 	})
 	s.armSessionCap(vm)
-	return vm
+	return vm, nil
 }
 
 // Suspend walks a VM to SUSPENDED through SUSPENDING.
@@ -654,10 +678,13 @@ func vmIDFromARN(arn string) (string, bool) {
 // and how many there are, for the account quota check. A terminated VM has
 // given its memory back.
 func (s *Service) Allocated(region string) (memoryMiB, count int) {
-	vms := s.List(region)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for _, vm := range vms {
+	return s.allocatedLocked(region)
+}
+
+func (s *Service) allocatedLocked(region string) (memoryMiB, count int) {
+	for _, vm := range s.List(region) {
 		if vm.State == StateTerminated {
 			continue
 		}

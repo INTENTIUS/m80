@@ -12,16 +12,17 @@ import (
 	"github.com/intentius/m80/internal/api"
 )
 
-// ImageResolver is what vms needs from images: does this image exist, and
-// which version would a VM run. An interface so the two packages do not
-// depend on each other's internals.
+// ImageResolver is what vms needs from images. An interface so the two
+// packages do not depend on each other's internals.
 type ImageResolver interface {
-	// ResolveRunnable returns the image ARN and the version a VM would run,
-	// or false when the image is unknown or has nothing runnable.
-	ResolveRunnable(region, identifier string) (arn string, version string, ok bool)
-	// MemoryMiB reports what a VM off this image allocates, for the account
-	// memory ceiling.
-	MemoryMiB(region, identifier string) int
+	// RunOn resolves the image and the version a VM would run — the newest
+	// built one when version is empty — and calls launch with them while
+	// the image cannot change, so it cannot start deleting between the
+	// resolution and the VM being published. imageFound is false when the
+	// image is unknown, deleting or has nothing built; versionFound is false
+	// when a named version is not there to run. launch runs only when both
+	// are true.
+	RunOn(region, identifier, version string, launch func(arn, version string, memoryMiB int)) (imageFound, versionFound bool)
 }
 
 // Quota is the account ceiling RunMicrovm is checked against. The recording
