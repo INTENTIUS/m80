@@ -241,13 +241,13 @@ func (h *handlers) run(w http.ResponseWriter, r *http.Request) {
 	var vm *VM
 	var runErr error
 	missingConnector := ""
-	imageFound, versionFound := h.images.RunOn(region, identifier, version, func(arn, version string, memoryMiB int) {
+	imageFound, versionFound := h.images.RunOn(region, identifier, version, func(arn, version string, memoryMiB int, arch string) {
 		ids, missing := h.resolveConnectors(region, req.IngressNetworkConnectors, req.EgressNetworkConnectors)
 		if missing != "" {
 			missingConnector = missing
 			return
 		}
-		spec.ImageArn, spec.ImageVersion, spec.MemoryMiB = arn, version, memoryMiB
+		spec.ImageArn, spec.ImageVersion, spec.MemoryMiB, spec.Architecture = arn, version, memoryMiB, arch
 		spec.ConnectorIDs = ids
 		vm, runErr = h.svc.RunWithin(region, spec, h.quota)
 	})
@@ -278,7 +278,16 @@ func (h *handlers) run(w http.ResponseWriter, r *http.Request) {
 	}
 	var qe *QuotaError
 	if errors.As(runErr, &qe) {
-		limits.ExplainQuota(Log, qe.AllocatedMiB, qe.WantMiB, h.quota.CeilingMiB())
+		if qe.Architecture != "" {
+			// UNRECORDED: architecture-memory-pool — reuse-recorded
+			// A run over one architecture's pool was never recorded. It
+			// gets the recorded 402 for the account's memory, whose
+			// message names no architecture.
+			limits.ExplainArchitectureQuota(Log, qe.Architecture, qe.AllocatedMiB, qe.WantMiB,
+				h.quota.ArchitectureCeilingMiB(qe.Architecture))
+		} else {
+			limits.ExplainQuota(Log, qe.AllocatedMiB, qe.WantMiB, h.quota.CeilingMiB())
+		}
 		limits.WriteQuotaExceeded(w, "")
 		return
 	}

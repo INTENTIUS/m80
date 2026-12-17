@@ -1,6 +1,7 @@
 package vms
 
 import (
+	"errors"
 	"net/http"
 	"sync"
 	"testing"
@@ -167,4 +168,49 @@ func TestRunAndImageDeleteCannotInterleave(t *testing.T) {
 		outcomes[deleted]++
 	}
 	t.Logf("delete won %d rounds, a run won %d", outcomes[true], outcomes[false])
+}
+
+// Each architecture's pool binds on its own: an ARM_64 pool full leaves x86
+// free, and the account ceiling, untouched here, still applies on top.
+func TestArchitectureMemoryPools(t *testing.T) {
+	clk := clock.NewTest(time.Date(2026, 7, 30, 6, 0, 0, 0, time.UTC))
+	svc := NewService(clk, store.New(), hop)
+	q := limits.NewService(clk, limits.Config{MaxAccountMemoryMiB: 8192, MaxArm64MemoryMiB: 2048, MaxX8664MemoryMiB: 4096})
+	run := func(arch string) error {
+		_, err := svc.RunWithin("r", Spec{ImageArn: "a", ImageVersion: "1.0", MemoryMiB: 2048, Architecture: arch}, q)
+		return err
+	}
+	if err := run("ARM_64"); err != nil {
+		t.Fatal(err)
+	}
+	var qe *QuotaError
+	if err := run("ARM_64"); !errors.As(err, &qe) || qe.Architecture != "ARM_64" {
+		t.Errorf("second ARM_64: %v", err)
+	}
+	if err := run("X86_64"); err != nil {
+		t.Errorf("first X86_64: %v", err)
+	}
+	if err := run("X86_64"); err != nil {
+		t.Errorf("second X86_64: %v", err)
+	}
+	if err := run("X86_64"); !errors.As(err, &qe) {
+		t.Errorf("x86 over its pool: %v", err)
+	}
+}
+
+// With only the account flag set, a run is decided by the account ceiling
+// alone, whatever its architecture.
+func TestPoolsOffLeaveTheCeilingAlone(t *testing.T) {
+	clk := clock.NewTest(time.Date(2026, 7, 30, 6, 0, 0, 0, time.UTC))
+	svc := NewService(clk, store.New(), hop)
+	q := limits.NewService(clk, limits.Config{MaxAccountMemoryMiB: limits.DefaultAccountMemoryMiB})
+	for i, arch := range []string{"ARM_64", "X86_64"} {
+		if _, err := svc.RunWithin("r", Spec{MemoryMiB: 2048, Architecture: arch}, q); err != nil {
+			t.Fatalf("run %d: %v", i, err)
+		}
+	}
+	var qe *QuotaError
+	if _, err := svc.RunWithin("r", Spec{MemoryMiB: 2048}, q); !errors.As(err, &qe) || qe.Architecture != "" {
+		t.Errorf("third run: %v", err)
+	}
 }

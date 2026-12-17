@@ -164,6 +164,9 @@ func (h *handlers) create(w http.ResponseWriter, r *http.Request) {
 	case ErrImageExists:
 		badRequest(w, "MicroVM image already exists: "+*req.Name)
 		return
+	case ErrImagesQuota, ErrBuildsQuota:
+		writeCountQuota(w, err)
+		return
 	default:
 		panic("images: unexpected create error: " + err.Error())
 	}
@@ -269,6 +272,19 @@ func oneArchitecture(w http.ResponseWriter, requested []string) (string, bool) {
 	return arch, true
 }
 
+// writeCountQuota answers a count quota with the model's 402
+// ServiceQuotaExceededException, under count-quota-message.
+func writeCountQuota(w http.ResponseWriter, err error) {
+	switch err {
+	case ErrImagesQuota:
+		limits.WriteQuotaExceeded(w, limits.ImagesQuotaMessage)
+	case ErrVersionsQuota:
+		limits.WriteQuotaExceeded(w, limits.VersionsQuotaMessage)
+	default:
+		limits.WriteQuotaExceeded(w, limits.BuildsQuotaMessage)
+	}
+}
+
 func validTier(m int) bool {
 	for _, t := range MemoryTiers {
 		if t == m {
@@ -362,6 +378,9 @@ func (h *handlers) update(w http.ResponseWriter, r *http.Request) {
 		return
 	case ErrSnapshotQuota:
 		limits.WriteSnapshotThrottle(w, 5)
+		return
+	case ErrVersionsQuota, ErrBuildsQuota:
+		writeCountQuota(w, err)
 		return
 	default:
 		panic("images: unexpected update error: " + err.Error())

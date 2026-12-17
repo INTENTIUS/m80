@@ -23,7 +23,9 @@ type ImageResolver interface {
 	// image is unknown, deleting or has nothing built; versionFound is false
 	// when a named version is not there to run. launch runs only when both
 	// are true.
-	RunOn(region, identifier, version string, launch func(arn, version string, memoryMiB int)) (imageFound, versionFound bool)
+	// launch also learns the version's architecture, whose memory pool the
+	// VM counts against.
+	RunOn(region, identifier, version string, launch func(arn, version string, memoryMiB int, architecture string)) (imageFound, versionFound bool)
 }
 
 // Quota is the account ceiling RunMicrovm is checked against. The recording
@@ -35,6 +37,10 @@ type Quota interface {
 	// CeilingMiB reports the configured ceiling, for the diagnostic log when
 	// a run is rejected. The recorded 402 body names no number.
 	CeilingMiB() int
+	// AllowArchitectureMemory checks one architecture's memory pool, which
+	// is uncapped unless a tester sets it.
+	AllowArchitectureMemory(arch string, currentMiB, wantMiB int) bool
+	ArchitectureCeilingMiB(arch string) int
 }
 
 // Log, when set, receives the diagnostic explaining a quota rejection.

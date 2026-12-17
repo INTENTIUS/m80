@@ -33,6 +33,14 @@ type Service struct {
 		AllowSnapshotCreate(inFlight int) bool
 	}
 
+	// Quotas, when set, holds the count quotas. Each is off unless a tester
+	// sets it, and is checked under mu with the create it guards.
+	Quotas interface {
+		AllowImage(current int) bool
+		AllowImageVersion(current int) bool
+		AllowBuild(inFlight int) bool
+	}
+
 	// mu guards every mutable field of every Image, Version and Build this
 	// service owns, as well as failNext. Build timers fire on their own
 	// goroutines on the real clock, so a field written in a timer and read in
@@ -181,7 +189,7 @@ func (s *Service) ResolveRunnableVersion(region, identifier, version string) (st
 // it. launch takes the vms lock; Delete holds the images lock and asks vms,
 // which takes the vms lock. Nothing in vms calls into images while holding
 // its own lock.
-func (s *Service) RunOn(region, identifier, version string, launch func(arn, version string, memoryMiB int)) (imageFound, versionFound bool) {
+func (s *Service) RunOn(region, identifier, version string, launch func(arn, version string, memoryMiB int, architecture string)) (imageFound, versionFound bool) {
 	img, ok := s.Get(region, identifier)
 	if !ok {
 		return false, false
@@ -209,7 +217,12 @@ func (s *Service) RunOn(region, identifier, version string, launch func(arn, ver
 	if memory == 0 {
 		memory = DefaultMemoryMiB
 	}
-	launch(imageARN(region, img.Name), version, memory)
+	// Every MicroVM inherits the architecture of the version it runs.
+	arch := DefaultArchitecture
+	if v, ok := img.Version(version); ok && v.Architecture != "" {
+		arch = v.Architecture
+	}
+	launch(imageARN(region, img.Name), version, memory, arch)
 	return true, true
 }
 
@@ -264,6 +277,9 @@ var (
 	ErrVersionNotFound = errors.New("version not found")
 	ErrImageInUse      = errors.New("image has running microvms")
 	ErrImageDeleting   = errors.New("image is deleting")
+	ErrImagesQuota     = errors.New("images quota reached")
+	ErrVersionsQuota   = errors.New("versions per image quota reached")
+	ErrBuildsQuota     = errors.New("concurrent builds quota reached")
 )
 
 // Create mints an image and its first version, then starts the build. The
@@ -284,6 +300,14 @@ func (s *Service) Create(region, name string, spec Spec) (*Image, error) {
 	// create during it is refused rather than resurrecting the image.
 	if _, exists := s.Get(region, name); exists {
 		return nil, ErrImageExists
+	}
+	if q := s.Quotas; q != nil {
+		if !q.AllowImage(len(s.collection(region).Keys())) {
+			return nil, ErrImagesQuota
+		}
+		if !q.AllowBuild(s.buildsInFlightLocked(region)) {
+			return nil, ErrBuildsQuota
+		}
 	}
 
 	now := s.clock.Now()
@@ -336,6 +360,14 @@ func (s *Service) Update(img *Image, spec Spec) (*Image, error) {
 	// counts, and is refused with the create path's throttle.
 	if q := s.SnapshotQuota; q != nil && !q.AllowSnapshotCreate(s.buildsInFlightLocked(img.Region)) {
 		return nil, ErrSnapshotQuota
+	}
+	if q := s.Quotas; q != nil {
+		if !q.AllowImageVersion(img.ActiveVersions()) {
+			return nil, ErrVersionsQuota
+		}
+		if !q.AllowBuild(s.buildsInFlightLocked(img.Region)) {
+			return nil, ErrBuildsQuota
+		}
 	}
 	now := s.clock.Now()
 	img.stateSeq++

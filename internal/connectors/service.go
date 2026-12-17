@@ -24,6 +24,12 @@ type Service struct {
 	// at startup, before any request.
 	Users Users
 
+	// Quota, when set, caps how many connectors a Region holds. Off unless
+	// a tester sets it; checked under mu with the create it guards.
+	Quota interface {
+		AllowNetworkConnector(current int) bool
+	}
+
 	mu sync.Mutex
 	// failNext arms the injection lever, keyed by connector name so one
 	// failing connector does not poison a suite running several. Same shape
@@ -144,6 +150,9 @@ func (s *Service) Create(region, account, name, operatorRole, clientToken string
 		}
 		return nil, ErrNameTaken
 	}
+	if s.Quota != nil && !s.Quota.AllowNetworkConnector(len(s.collection(region).Keys())) {
+		return nil, ErrConnectorLimit
+	}
 	id := "nc-" + newUUID()
 	conn := &Connector{
 		ID:           id,
@@ -187,6 +196,8 @@ func (s *Service) Create(region, account, name, operatorRole, clientToken string
 var (
 	ErrNameTaken = errors.New("network connector name taken")
 	ErrDeleting  = errors.New("network connector is deleting")
+	// ErrConnectorLimit is a create over the connectors quota.
+	ErrConnectorLimit = errors.New("network connector limit reached")
 )
 
 // Update replaces the configuration. The model says the update carries the

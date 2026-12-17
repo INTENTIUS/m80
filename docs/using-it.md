@@ -56,7 +56,13 @@ None is required.
 | `-enable-injection` | off | Expose the failure-injection levers at `POST /_m80/inject` |
 | `-max-account-memory-mib` | `4096` | Account allocated-memory ceiling across running VMs; `0` to uncap |
 | `-max-microvms` | uncapped | Cap on non-terminal VMs |
-| `-max-concurrent-snapshot-creates` | uncapped | Cap on in-flight image builds |
+| `-max-concurrent-snapshot-creates` | uncapped | Cap on in-flight image builds, answered with a `429` throttle |
+| `-max-arm64-memory-mib` | uncapped | `ARM_64` memory pool across running VMs (`L-CD1C0CC4`). The account ceiling still applies |
+| `-max-x86-64-memory-mib` | uncapped | `X86_64` memory pool across running VMs (`L-20EE1DBE`) |
+| `-max-images` | uncapped | Images per Region; AWS's default is 100 |
+| `-max-image-versions` | uncapped | Versions per image; AWS's default is 50 |
+| `-max-concurrent-image-builds` | uncapped | In-flight image builds, answered `402`; AWS's default is 5, or 10 in some Regions |
+| `-max-network-connectors` | uncapped | Network connectors per Region; AWS's limit is 1,000 |
 | `-throttle-requests-per-interval` | off | Requests allowed per interval before throttling |
 | `-throttle-interval-seconds` | `1` | Length of the throttle interval |
 | `-throttle-reason` | | `ThrottleReason` on throttles for the connector and tags families |
@@ -159,5 +165,7 @@ m80 -throttle-requests-per-interval 10 -throttle-interval-seconds 1 \
 ```
 
 `-throttle-reason` appears only on connector and tags operations; see [API surface](api-surface.md#errors-throttles-and-quotas).
+
+AWS's other quotas are off unless set. Going over a memory pool or an image count gets `402 ServiceQuotaExceededException`. Going over the connector count gets the model's `400 NetworkConnectorLimitExceededException`.
 
 [Standing up KubeMicroVM](kubemicrovm.md) points the operator at m80.

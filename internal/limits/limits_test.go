@@ -318,3 +318,31 @@ func TestExplainQuotaNamesTheNumbersAndTheKnob(t *testing.T) {
 func TestExplainQuotaToleratesNilLogger(t *testing.T) {
 	ExplainQuota(nil, 1, 2, 3)
 }
+
+// Every #118 limit is off at zero and binds at its value.
+func TestCountAndPoolLimits(t *testing.T) {
+	off := NewService(clock.NewTest(time.Unix(0, 0)), Config{})
+	if !off.AllowImage(1e6) || !off.AllowImageVersion(1e6) || !off.AllowBuild(1e6) ||
+		!off.AllowNetworkConnector(1e6) || !off.AllowArchitectureMemory("X86_64", 1e6, 1e6) {
+		t.Error("a limit binds with nothing set")
+	}
+	on := NewService(clock.NewTest(time.Unix(0, 0)), Config{
+		MaxImages: 2, MaxImageVersions: 3, MaxConcurrentBuilds: 1, MaxNetworkConnectors: 4,
+		MaxArm64MemoryMiB: 4096, MaxX8664MemoryMiB: 2048,
+	})
+	for _, tc := range []struct {
+		name      string
+		fits, not bool
+	}{
+		{"images", on.AllowImage(1), on.AllowImage(2)},
+		{"versions", on.AllowImageVersion(2), on.AllowImageVersion(3)},
+		{"builds", on.AllowBuild(0), on.AllowBuild(1)},
+		{"connectors", on.AllowNetworkConnector(3), on.AllowNetworkConnector(4)},
+		{"arm pool", on.AllowArchitectureMemory("ARM_64", 2048, 2048), on.AllowArchitectureMemory("ARM_64", 2048, 4096)},
+		{"x86 pool", on.AllowArchitectureMemory("X86_64", 0, 2048), on.AllowArchitectureMemory("X86_64", 1024, 2048)},
+	} {
+		if !tc.fits || tc.not {
+			t.Errorf("%s: fits %v, over %v", tc.name, tc.fits, tc.not)
+		}
+	}
+}

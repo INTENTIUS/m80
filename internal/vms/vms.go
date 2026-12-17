@@ -80,6 +80,8 @@ type VM struct {
 	// MemoryMiB is what this VM allocates, copied from its image at launch
 	// so the account ceiling can be totalled without asking images again.
 	MemoryMiB int
+	// Architecture is its image version's, for the per-architecture pools.
+	Architecture string
 
 	// Fixed at Run from the request and never changed after, so reading them
 	// off a snapshot is safe. ExecutionRoleArn, KmsKeyIdentifier, the
@@ -195,6 +197,7 @@ type Spec struct {
 	ImageArn     string
 	ImageVersion string
 	MemoryMiB    int
+	Architecture string
 	IdlePolicy   *IdlePolicy
 	// MaximumDurationSeconds is the session cap; zero means the eight-hour
 	// default.
@@ -225,8 +228,12 @@ func (s *Service) Run(region string, spec Spec) *VM {
 }
 
 // QuotaError is RunWithin's refusal: the run would take the account past its
-// ceiling. It carries the numbers for the diagnostic log.
-type QuotaError struct{ AllocatedMiB, WantMiB int }
+// ceiling, or its architecture past that pool, named in Architecture. It
+// carries the numbers for the diagnostic log.
+type QuotaError struct {
+	AllocatedMiB, WantMiB int
+	Architecture          string
+}
 
 func (e *QuotaError) Error() string { return "account quota exceeded" }
 
@@ -249,6 +256,9 @@ func (e *QuotaError) Error() string { return "account quota exceeded" }
 func (s *Service) RunWithin(region string, spec Spec, quota Quota) (*VM, error) {
 	id := "microvm-" + newUUID()
 	now := s.clock.Now()
+	if spec.Architecture == "" {
+		spec.Architecture = "ARM_64"
+	}
 	duration := spec.MaximumDurationSeconds
 	if duration == 0 {
 		duration = MaximumDurationSeconds
@@ -260,6 +270,7 @@ func (s *Service) RunWithin(region string, spec Spec, quota Quota) (*VM, error) 
 		ImageVersion:           spec.ImageVersion,
 		State:                  StatePending,
 		MemoryMiB:              spec.MemoryMiB,
+		Architecture:           spec.Architecture,
 		StartedAt:              now,
 		LastActivity:           now,
 		IdlePolicy:             spec.IdlePolicy,
@@ -286,6 +297,9 @@ func (s *Service) RunWithin(region string, spec Spec, quota Quota) (*VM, error) 
 		allocated, live := s.allocatedLocked(region)
 		if !quota.AllowMemory(allocated, spec.MemoryMiB) || !quota.AllowMicrovm(live) {
 			return nil, &QuotaError{AllocatedMiB: allocated, WantMiB: spec.MemoryMiB}
+		}
+		if inPool := s.allocatedToLocked(region, spec.Architecture); !quota.AllowArchitectureMemory(spec.Architecture, inPool, spec.MemoryMiB) {
+			return nil, &QuotaError{AllocatedMiB: inPool, WantMiB: spec.MemoryMiB, Architecture: spec.Architecture}
 		}
 	}
 	if spec.ClientToken != "" {
@@ -739,6 +753,21 @@ func (s *Service) Allocated(region string) (memoryMiB, count int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.allocatedLocked(region)
+}
+
+// allocatedToLocked is allocatedLocked's memory for one architecture. A VM
+// from before architectures were tracked counts as ARM_64, the default.
+func (s *Service) allocatedToLocked(region, arch string) (memoryMiB int) {
+	for _, vm := range s.List(region) {
+		a := vm.Architecture
+		if a == "" {
+			a = "ARM_64"
+		}
+		if vm.State != StateTerminated && a == arch {
+			memoryMiB += vm.MemoryMiB
+		}
+	}
+	return memoryMiB
 }
 
 func (s *Service) allocatedLocked(region string) (memoryMiB, count int) {
