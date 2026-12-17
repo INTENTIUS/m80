@@ -37,7 +37,7 @@ if [ "${CLUSTER}" != "m80-uat" ]; then
     exit 1
 fi
 NS="${NS:-kube-microvm}"
-M80_IMAGE="${M80_IMAGE:-ghcr.io/intentius/m80:v0.4.0}"
+M80_IMAGE="${M80_IMAGE:-ghcr.io/intentius/m80:v0.4.3}"
 CHART_VERSION="${CHART_VERSION:-1.0.12}"
 REGION="${REGION:-us-east-1}"
 # m80 defaults to the account memory ceiling recorded from a fresh AWS account:
@@ -81,6 +81,20 @@ fi
 
 kubectl create namespace "${NS}" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
 
+# m80's flags. KubeMicroVM's release gate runs this script from main against
+# an older m80 image it pins (uat/README.md), and m80 exits on a flag it does
+# not know. So every flag passed by default is one the oldest supported image
+# accepts — uat/test_interface.sh checks it — and a newer flag is passed only
+# when a variable that is off by default asks for it.
+m80_args=(-addr :4290 -build-delay 500ms -max-account-memory-mib "${MAX_ACCOUNT_MEMORY_MIB}" -serve-sts)
+
+# A YAML flow list of quoted strings, for the container's args.
+yaml_list() {
+    local out="" a
+    for a in "$@"; do out+="${out:+, }\"${a}\""; done
+    printf '[%s]' "${out}"
+}
+
 echo "==> m80 (the MicroVMs API, and sts:GetCallerIdentity for the operator's startup gate)"
 kubectl apply -f - >/dev/null <<YAML
 apiVersion: apps/v1
@@ -95,7 +109,7 @@ spec:
       containers:
         - name: m80
           image: ${M80_IMAGE}
-          args: ["-addr", ":4290", "-build-delay", "500ms", "-max-account-memory-mib", "${MAX_ACCOUNT_MEMORY_MIB}", "-serve-sts"]
+          args: $(yaml_list "${m80_args[@]}")
           ports: [{ containerPort: 4290 }]
           readinessProbe:
             httpGet: { path: /_m80/health, port: 4290 }

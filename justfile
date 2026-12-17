@@ -15,7 +15,7 @@ build:
     go build -ldflags "{{ldflags}}" {{pkg}}
 
 # The local gate: what CI checks, in one command. Run it before every push.
-check: build vet fmt-check race docs-consistency docs-build conformance-local
+check: build vet fmt-check race docs-consistency docs-build conformance-local uat-interface
 
 # go vet, as CI runs it.
 vet:
@@ -116,6 +116,10 @@ dist:
 subset-floci endpoint="http://localhost:4566":
     go run ./conformance/cmd/conformance -endpoint {{endpoint}} \
         -tags subset:floci -tier load-bearing -poll-timeout 20
+
+# What KubeMicroVM's release gate relies on in uat/, checked with no cluster.
+uat-interface:
+    ./uat/test_interface.sh
 
 # Bring up the k3d + m80 + operator stack for the UAT harness (#18).
 uat-up:
