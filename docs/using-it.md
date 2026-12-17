@@ -113,7 +113,7 @@ curl -X POST localhost:4290/_m80/inject \
 
 ## Calling a VM's endpoint
 
-m80 answers each VM's endpoint hostname itself. Issue a token and send it as `X-aws-proxy-auth`.
+m80 answers each VM's endpoint hostname itself. Issue a token and send it as `X-aws-proxy-auth`. Requests go to port 8080 inside the VM unless `X-aws-proxy-port` names another, and the token must grant that port.
 
 ```sh
 TOK=$(curl -s -X POST "$M80/2025-09-09/microvms/$VM/auth-token" \
