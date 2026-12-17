@@ -24,20 +24,34 @@ jobs:
           go-version-file: go.mod
           cache: true
 
+      # Build first and run the binary: `go run` reports any non-zero exit
+      # as 1, which would turn a fetch error (2) into a drift report.
+      - name: Build the watch
+        run: go build -o "$RUNNER_TEMP/modelwatch" ./conformance/cmd/modelwatch
+
       - name: Check inventory against upstream service models
         id: watch
         run: |
           set +e
-          go run ./conformance/cmd/modelwatch | tee /tmp/drift.txt
-          echo "status=${PIPESTATUS[0]}" >> "$GITHUB_OUTPUT"
+          "$RUNNER_TEMP/modelwatch" | tee "$RUNNER_TEMP/drift.txt"
+          status=${PIPESTATUS[0]}
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+          echo "report=$RUNNER_TEMP/drift.txt" >> "$GITHUB_OUTPUT"
+          # 0 no drift, 1 drift (reported below), anything else is an error.
+          if [ "$status" -gt 1 ]; then
+            echo "::error::modelwatch failed with exit $status (fetch or parse error), not drift"
+            exit "$status"
+          fi
 
       - name: Open or update the drift issue
         if: steps.watch.outputs.status == '1'
         uses: actions/github-script@v9
+        env:
+          REPORT: ${{ steps.watch.outputs.report }}
         with:
           script: |
             const fs = await import('node:fs');
-            const report = fs.readFileSync('/tmp/drift.txt', 'utf8');
+            const report = fs.readFileSync(process.env.REPORT, 'utf8');
             const title = 'Model drift: upstream service models diverge from inventory.json';
             const body = [
               'The scheduled model watch found drift between the upstream service models',

@@ -69,7 +69,7 @@ lint:
 
 # Check the operation inventory against the upstream service models.
 model-watch:
-    go run ./conformance/cmd/modelwatch
+    d=$(mktemp -d) && go build -o "$d/modelwatch" ./conformance/cmd/modelwatch && "$d/modelwatch"
 
 # gofmt check, as CI runs it.
 fmt-check:

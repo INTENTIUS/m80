@@ -414,5 +414,1215 @@
         "TooManyRequestsException"
       ]
     }
-  ]
+  ],
+  "shapes": {
+    "Lambda Core": {
+      "ComputeResourceType": {
+        "enum": [
+          "MicroVm"
+        ]
+      },
+      "CreateNetworkConnectorRequest": {
+        "members": {
+          "ClientToken": "ClientTokenString",
+          "Configuration": "NetworkConnectorConfiguration",
+          "Name": "NetworkConnectorName",
+          "OperatorRole": "NetworkConnectorRoleArn",
+          "Tags": "NetworkConnectorTags"
+        },
+        "required": [
+          "Configuration",
+          "Name"
+        ]
+      },
+      "CreateNetworkConnectorResponse": {
+        "members": {
+          "Arn": "NetworkConnectorArn",
+          "Configuration": "NetworkConnectorConfiguration",
+          "Id": "NetworkConnectorId",
+          "Name": "NetworkConnectorName",
+          "OperatorRole": "NetworkConnectorRoleArn",
+          "State": "NetworkConnectorState"
+        },
+        "required": [
+          "Arn",
+          "Id",
+          "Name"
+        ]
+      },
+      "DeleteNetworkConnectorRequest": {
+        "members": {
+          "Identifier": "NetworkConnectorIdentifier"
+        },
+        "required": [
+          "Identifier"
+        ]
+      },
+      "DeleteNetworkConnectorResponse": {
+        "members": {
+          "Arn": "NetworkConnectorArn",
+          "Configuration": "NetworkConnectorConfiguration",
+          "Id": "NetworkConnectorId",
+          "Name": "NetworkConnectorName",
+          "OperatorRole": "NetworkConnectorRoleArn",
+          "State": "NetworkConnectorState"
+        },
+        "required": [
+          "Arn",
+          "Id",
+          "Name"
+        ]
+      },
+      "GetNetworkConnectorRequest": {
+        "members": {
+          "Identifier": "NetworkConnectorIdentifier"
+        },
+        "required": [
+          "Identifier"
+        ]
+      },
+      "GetNetworkConnectorResponse": {
+        "members": {
+          "Arn": "NetworkConnectorArn",
+          "Configuration": "NetworkConnectorConfiguration",
+          "Id": "NetworkConnectorId",
+          "LastModified": "CoreTimestamp",
+          "LastUpdateStatus": "NetworkConnectorLastUpdateStatus",
+          "LastUpdateStatusReason": "NetworkConnectorLastUpdateStatusReason",
+          "LastUpdateStatusReasonCode": "NetworkConnectorLastUpdateStatusReasonCode",
+          "Name": "NetworkConnectorName",
+          "OperatorRole": "NetworkConnectorRoleArn",
+          "State": "NetworkConnectorState",
+          "StateReason": "String",
+          "StateReasonCode": "NetworkConnectorStateReasonCode",
+          "Version": "NetworkConnectorVersion"
+        },
+        "required": [
+          "Arn",
+          "Id",
+          "Name"
+        ]
+      },
+      "InvalidParameterValueException": {
+        "members": {
+          "Type": "String",
+          "message": "String"
+        }
+      },
+      "ListNetworkConnectorsRequest": {
+        "members": {
+          "Marker": "String",
+          "MaxItems": "MaxHundredListItems",
+          "State": "NetworkConnectorState"
+        }
+      },
+      "ListNetworkConnectorsResponse": {
+        "members": {
+          "NetworkConnectors": "NetworkConnectorsList",
+          "NextMarker": "String"
+        },
+        "required": [
+          "NetworkConnectors"
+        ]
+      },
+      "NetworkConnectorConfiguration": {
+        "members": {
+          "VpcEgressConfiguration": "NetworkConnectorVpcEgressConfiguration"
+        }
+      },
+      "NetworkConnectorLastUpdateStatus": {
+        "enum": [
+          "Failed",
+          "InProgress",
+          "Successful"
+        ]
+      },
+      "NetworkConnectorLastUpdateStatusReasonCode": {
+        "enum": [
+          "DisallowedByVpcEncryptionControl",
+          "Ec2RequestLimitExceeded",
+          "InsufficientRolePermissions",
+          "InternalError",
+          "InvalidSecurityGroup",
+          "InvalidSubnet",
+          "SubnetOutOfIPAddresses"
+        ]
+      },
+      "NetworkConnectorLimitExceededException": {
+        "members": {
+          "Type": "String",
+          "message": "String"
+        }
+      },
+      "NetworkConnectorState": {
+        "enum": [
+          "ACTIVE",
+          "DELETE_FAILED",
+          "DELETING",
+          "FAILED",
+          "INACTIVE",
+          "PENDING"
+        ]
+      },
+      "NetworkConnectorStateReasonCode": {
+        "enum": [
+          "DisallowedByVpcEncryptionControl",
+          "Ec2RequestLimitExceeded",
+          "InsufficientRolePermissions",
+          "InternalError",
+          "InvalidSecurityGroup",
+          "InvalidSubnet",
+          "SubnetOutOfIPAddresses"
+        ]
+      },
+      "NetworkConnectorSummary": {
+        "members": {
+          "Arn": "NetworkConnectorArn",
+          "Id": "NetworkConnectorId",
+          "LastModified": "CoreTimestamp",
+          "Name": "NetworkConnectorName",
+          "State": "NetworkConnectorState",
+          "Type": "NetworkConnectorType"
+        },
+        "required": [
+          "Arn",
+          "Id",
+          "Name",
+          "Type"
+        ]
+      },
+      "NetworkConnectorType": {
+        "enum": [
+          "VPC_EGRESS"
+        ]
+      },
+      "NetworkConnectorVpcEgressConfiguration": {
+        "members": {
+          "AssociatedComputeResourceTypes": "AssociatedComputeResourceTypesList",
+          "NetworkProtocol": "NetworkProtocol",
+          "SecurityGroupIds": "NetworkConnectorSecurityGroupIds",
+          "SubnetIds": "NetworkConnectorSubnetIds"
+        }
+      },
+      "NetworkProtocol": {
+        "enum": [
+          "DualStack",
+          "IPv4"
+        ]
+      },
+      "ResourceConflictException": {
+        "members": {
+          "Type": "String",
+          "message": "String"
+        }
+      },
+      "ResourceNotFoundException": {
+        "members": {
+          "Message": "String",
+          "Type": "String"
+        }
+      },
+      "ServiceException": {
+        "members": {
+          "Message": "String",
+          "Type": "String"
+        }
+      },
+      "ThrottleReason": {
+        "enum": [
+          "CallerRateLimitExceeded",
+          "ConcurrentInvocationLimitExceeded",
+          "ConcurrentSnapshotCreateLimitExceeded",
+          "FunctionInvocationRateLimitExceeded",
+          "ReservedFunctionConcurrentInvocationLimitExceeded",
+          "ReservedFunctionInvocationRateLimitExceeded"
+        ]
+      },
+      "TooManyRequestsException": {
+        "members": {
+          "Reason": "ThrottleReason",
+          "Type": "String",
+          "message": "String",
+          "retryAfterSeconds": "String"
+        }
+      },
+      "UpdateNetworkConnectorRequest": {
+        "members": {
+          "ClientToken": "ClientTokenString",
+          "Configuration": "NetworkConnectorConfiguration",
+          "Identifier": "NetworkConnectorIdentifier",
+          "OperatorRole": "NetworkConnectorRoleArn"
+        },
+        "required": [
+          "Identifier"
+        ]
+      },
+      "UpdateNetworkConnectorResponse": {
+        "members": {
+          "Arn": "NetworkConnectorArn",
+          "Configuration": "NetworkConnectorConfiguration",
+          "Id": "NetworkConnectorId",
+          "LastModified": "CoreTimestamp",
+          "LastUpdateStatus": "NetworkConnectorLastUpdateStatus",
+          "LastUpdateStatusReason": "NetworkConnectorLastUpdateStatusReason",
+          "Name": "NetworkConnectorName",
+          "OperatorRole": "NetworkConnectorRoleArn",
+          "State": "NetworkConnectorState"
+        },
+        "required": [
+          "Arn",
+          "Id",
+          "Name"
+        ]
+      }
+    },
+    "Lambda Microvms": {
+      "AccessDeniedException": {
+        "members": {
+          "message": "String"
+        }
+      },
+      "Architecture": {
+        "enum": [
+          "ARM_64",
+          "X86_64"
+        ]
+      },
+      "BuildState": {
+        "enum": [
+          "FAILED",
+          "IN_PROGRESS",
+          "PENDING",
+          "SUCCESSFUL"
+        ]
+      },
+      "Capability": {
+        "enum": [
+          "ALL"
+        ]
+      },
+      "Chipset": {
+        "enum": [
+          "GRAVITON"
+        ]
+      },
+      "CloudWatchLogging": {
+        "members": {
+          "logGroup": "CloudWatchLoggingLogGroupString",
+          "logStream": "CloudWatchLoggingLogStreamString"
+        }
+      },
+      "CodeArtifact": {
+        "members": {
+          "uri": "NonBlankString"
+        }
+      },
+      "ConflictException": {
+        "members": {
+          "message": "String",
+          "resourceId": "String",
+          "resourceType": "String"
+        }
+      },
+      "CpuConfiguration": {
+        "members": {
+          "architecture": "Architecture"
+        },
+        "required": [
+          "architecture"
+        ]
+      },
+      "CreateMicrovmAuthTokenRequest": {
+        "members": {
+          "allowedPorts": "ListOfPortSpecification",
+          "expirationInMinutes": "PositiveInteger",
+          "microvmIdentifier": "MicrovmIdentifier"
+        },
+        "required": [
+          "allowedPorts",
+          "expirationInMinutes",
+          "microvmIdentifier"
+        ]
+      },
+      "CreateMicrovmAuthTokenResponse": {
+        "members": {
+          "authToken": "TokenParts"
+        },
+        "required": [
+          "authToken"
+        ]
+      },
+      "CreateMicrovmImageRequest": {
+        "members": {
+          "additionalOsCapabilities": "CapabilityList",
+          "baseImageArn": "NonBlankString",
+          "baseImageVersion": "Version",
+          "buildRoleArn": "RoleArn",
+          "clientToken": "CreateMicrovmImageRequestClientTokenString",
+          "codeArtifact": "CodeArtifact",
+          "cpuConfigurations": "CpuConfigurationList",
+          "description": "String",
+          "egressNetworkConnectors": "CreateMicrovmImageRequestEgressNetworkConnectorsList",
+          "environmentVariables": "EnvironmentVariableMap",
+          "hooks": "Hooks",
+          "logging": "Logging",
+          "name": "ImageName",
+          "resources": "ResourcesList",
+          "tags": "Tags"
+        },
+        "required": [
+          "baseImageArn",
+          "buildRoleArn",
+          "codeArtifact",
+          "name"
+        ]
+      },
+      "CreateMicrovmImageResponse": {
+        "members": {
+          "additionalOsCapabilities": "CapabilityList",
+          "baseImageArn": "NonBlankString",
+          "baseImageVersion": "Version",
+          "buildRoleArn": "RoleArn",
+          "codeArtifact": "CodeArtifact",
+          "cpuConfigurations": "CpuConfigurationList",
+          "createdAt": "Timestamp",
+          "description": "String",
+          "egressNetworkConnectors": "CreateMicrovmImageResponseEgressNetworkConnectorsList",
+          "environmentVariables": "EnvironmentVariableMap",
+          "hooks": "Hooks",
+          "imageArn": "NonBlankString",
+          "imageVersion": "NonBlankString",
+          "latestActiveImageVersion": "NonBlankString",
+          "latestFailedImageVersion": "NonBlankString",
+          "logging": "Logging",
+          "name": "ImageName",
+          "resources": "ResourcesList",
+          "state": "MicrovmImageState",
+          "tags": "Tags",
+          "updatedAt": "Timestamp"
+        },
+        "required": [
+          "baseImageArn",
+          "buildRoleArn",
+          "codeArtifact",
+          "createdAt",
+          "imageArn",
+          "imageVersion",
+          "name",
+          "state"
+        ]
+      },
+      "CreateMicrovmShellAuthTokenRequest": {
+        "members": {
+          "expirationInMinutes": "PositiveInteger",
+          "microvmIdentifier": "MicrovmIdentifier"
+        },
+        "required": [
+          "expirationInMinutes",
+          "microvmIdentifier"
+        ]
+      },
+      "CreateMicrovmShellAuthTokenResponse": {
+        "members": {
+          "authToken": "TokenParts"
+        },
+        "required": [
+          "authToken"
+        ]
+      },
+      "DeleteMicrovmImageInput": {
+        "members": {
+          "imageIdentifier": "MicrovmImageIdentifier"
+        },
+        "required": [
+          "imageIdentifier"
+        ]
+      },
+      "DeleteMicrovmImageOutput": {
+        "members": {
+          "imageIdentifier": "MicrovmImageIdentifier",
+          "state": "MicrovmImageState"
+        },
+        "required": [
+          "imageIdentifier",
+          "state"
+        ]
+      },
+      "DeleteMicrovmImageVersionInput": {
+        "members": {
+          "imageIdentifier": "MicrovmImageIdentifier",
+          "imageVersion": "NonBlankString"
+        },
+        "required": [
+          "imageIdentifier",
+          "imageVersion"
+        ]
+      },
+      "DeleteMicrovmImageVersionOutput": {
+        "members": {
+          "imageIdentifier": "MicrovmImageIdentifier",
+          "imageVersion": "NonBlankString",
+          "state": "MicrovmImageVersionState"
+        },
+        "required": [
+          "imageIdentifier",
+          "imageVersion",
+          "state"
+        ]
+      },
+      "GetMicrovmImageBuildInput": {
+        "members": {
+          "buildId": "NonBlankString",
+          "imageIdentifier": "MicrovmImageIdentifier",
+          "imageVersion": "NonBlankString"
+        },
+        "required": [
+          "buildId",
+          "imageIdentifier",
+          "imageVersion"
+        ]
+      },
+      "GetMicrovmImageBuildOutput": {
+        "members": {
+          "architecture": "Architecture",
+          "buildId": "NonBlankString",
+          "buildState": "BuildState",
+          "chipset": "Chipset",
+          "chipsetGeneration": "NonBlankString",
+          "createdAt": "Timestamp",
+          "imageArn": "NonBlankString",
+          "imageVersion": "NonBlankString",
+          "snapshotBuild": "SnapshotBuild",
+          "stateReason": "String"
+        },
+        "required": [
+          "architecture",
+          "buildId",
+          "buildState",
+          "chipset",
+          "chipsetGeneration",
+          "createdAt",
+          "imageArn",
+          "imageVersion"
+        ]
+      },
+      "GetMicrovmImageInput": {
+        "members": {
+          "imageIdentifier": "MicrovmImageIdentifier"
+        },
+        "required": [
+          "imageIdentifier"
+        ]
+      },
+      "GetMicrovmImageOutput": {
+        "members": {
+          "createdAt": "Timestamp",
+          "imageArn": "NonBlankString",
+          "latestActiveImageVersion": "NonBlankString",
+          "latestFailedImageVersion": "NonBlankString",
+          "name": "ImageName",
+          "state": "MicrovmImageState",
+          "tags": "Tags",
+          "updatedAt": "Timestamp"
+        },
+        "required": [
+          "createdAt",
+          "imageArn",
+          "name",
+          "state"
+        ]
+      },
+      "GetMicrovmImageVersionInput": {
+        "members": {
+          "imageIdentifier": "MicrovmImageIdentifier",
+          "imageVersion": "NonBlankString"
+        },
+        "required": [
+          "imageIdentifier",
+          "imageVersion"
+        ]
+      },
+      "GetMicrovmImageVersionOutput": {
+        "members": {
+          "additionalOsCapabilities": "CapabilityList",
+          "baseImageArn": "NonBlankString",
+          "baseImageVersion": "Version",
+          "buildRoleArn": "RoleArn",
+          "codeArtifact": "CodeArtifact",
+          "cpuConfigurations": "CpuConfigurationList",
+          "createdAt": "Timestamp",
+          "description": "String",
+          "egressNetworkConnectors": "GetMicrovmImageVersionOutputEgressNetworkConnectorsList",
+          "environmentVariables": "EnvironmentVariableMap",
+          "hooks": "Hooks",
+          "imageArn": "NonBlankString",
+          "imageVersion": "NonBlankString",
+          "logging": "Logging",
+          "resources": "ResourcesList",
+          "state": "MicrovmImageVersionState",
+          "stateReason": "String",
+          "status": "MicrovmImageVersionStatus",
+          "tags": "Tags",
+          "updatedAt": "Timestamp"
+        },
+        "required": [
+          "baseImageArn",
+          "buildRoleArn",
+          "codeArtifact",
+          "createdAt",
+          "imageArn",
+          "imageVersion",
+          "state",
+          "status"
+        ]
+      },
+      "GetMicrovmRequest": {
+        "members": {
+          "microvmIdentifier": "MicrovmIdentifier"
+        },
+        "required": [
+          "microvmIdentifier"
+        ]
+      },
+      "GetMicrovmResponse": {
+        "members": {
+          "egressNetworkConnectors": "NetworkConnectorList",
+          "endpoint": "GetMicrovmResponseEndpointString",
+          "executionRoleArn": "RoleArn",
+          "idlePolicy": "IdlePolicy",
+          "imageArn": "MicrovmImageArn",
+          "imageVersion": "Version",
+          "ingressNetworkConnectors": "NetworkConnectorList",
+          "maximumDurationInSeconds": "Integer",
+          "microvmId": "MicrovmIdentifier",
+          "startedAt": "Timestamp",
+          "state": "MicrovmState",
+          "stateReason": "NonBlankString",
+          "terminatedAt": "Timestamp"
+        },
+        "required": [
+          "endpoint",
+          "imageArn",
+          "imageVersion",
+          "maximumDurationInSeconds",
+          "microvmId",
+          "startedAt",
+          "state"
+        ]
+      },
+      "HookState": {
+        "enum": [
+          "DISABLED",
+          "ENABLED"
+        ]
+      },
+      "Hooks": {
+        "members": {
+          "microvmHooks": "MicrovmHooks",
+          "microvmImageHooks": "MicrovmImageHooks",
+          "port": "HooksPortInteger"
+        }
+      },
+      "IdlePolicy": {
+        "members": {
+          "autoResumeEnabled": "Boolean",
+          "maxIdleDurationSeconds": "IdlePolicyMaxIdleDurationSecondsInteger",
+          "suspendedDurationSeconds": "IdlePolicySuspendedDurationSecondsInteger"
+        },
+        "required": [
+          "autoResumeEnabled",
+          "maxIdleDurationSeconds",
+          "suspendedDurationSeconds"
+        ]
+      },
+      "InternalServerException": {
+        "members": {
+          "message": "String",
+          "retryAfterSeconds": "Integer"
+        }
+      },
+      "InvalidParameterValueException": {
+        "members": {
+          "Type": "String",
+          "message": "String"
+        }
+      },
+      "ListManagedMicrovmImageVersionsInput": {
+        "members": {
+          "imageIdentifier": "MicrovmImageIdentifier",
+          "maxResults": "ListManagedMicrovmImageVersionsInputMaxResultsInteger",
+          "nextToken": "String"
+        },
+        "required": [
+          "imageIdentifier"
+        ]
+      },
+      "ListManagedMicrovmImageVersionsOutput": {
+        "members": {
+          "items": "ManagedMicrovmImageVersionList",
+          "nextToken": "String"
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "ListManagedMicrovmImagesInput": {
+        "members": {
+          "maxResults": "ListManagedMicrovmImagesInputMaxResultsInteger",
+          "nextToken": "String"
+        }
+      },
+      "ListManagedMicrovmImagesOutput": {
+        "members": {
+          "items": "ManagedMicrovmImageSummaryList",
+          "nextToken": "String"
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "ListMicrovmImageBuildsInput": {
+        "members": {
+          "architecture": "Architecture",
+          "chipset": "Chipset",
+          "chipsetGeneration": "NonBlankString",
+          "imageIdentifier": "MicrovmImageIdentifier",
+          "imageVersion": "NonBlankString",
+          "maxResults": "ListMicrovmImageBuildsInputMaxResultsInteger",
+          "nextToken": "String"
+        },
+        "required": [
+          "imageIdentifier",
+          "imageVersion"
+        ]
+      },
+      "ListMicrovmImageBuildsOutput": {
+        "members": {
+          "items": "MicrovmImageBuildSummaries",
+          "nextToken": "String"
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "ListMicrovmImageVersionsInput": {
+        "members": {
+          "imageIdentifier": "MicrovmImageIdentifier",
+          "maxResults": "ListMicrovmImageVersionsInputMaxResultsInteger",
+          "nextToken": "String"
+        },
+        "required": [
+          "imageIdentifier"
+        ]
+      },
+      "ListMicrovmImageVersionsOutput": {
+        "members": {
+          "items": "MicrovmImageVersionSummaryList",
+          "nextToken": "String"
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "ListMicrovmImagesRequest": {
+        "members": {
+          "maxResults": "ListMicrovmImagesRequestMaxResultsInteger",
+          "nameFilter": "NonBlankString",
+          "nextToken": "String"
+        }
+      },
+      "ListMicrovmImagesResponse": {
+        "members": {
+          "items": "MicrovmImageSummaries",
+          "nextToken": "String"
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "ListMicrovmsRequest": {
+        "members": {
+          "imageIdentifier": "MicrovmImageIdentifier",
+          "imageVersion": "String",
+          "maxResults": "ListMicrovmsRequestMaxResultsInteger",
+          "nextToken": "String"
+        }
+      },
+      "ListMicrovmsResponse": {
+        "members": {
+          "items": "MicrovmItemList",
+          "nextToken": "String"
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "ListTagsRequest": {
+        "members": {
+          "Resource": "TaggableResource"
+        },
+        "required": [
+          "Resource"
+        ]
+      },
+      "ListTagsResponse": {
+        "members": {
+          "Tags": "Tags"
+        }
+      },
+      "Logging": {
+        "members": {
+          "cloudWatch": "CloudWatchLogging",
+          "disabled": "LoggingDisabled"
+        }
+      },
+      "ManagedMicrovmImageSummary": {
+        "members": {
+          "createdAt": "Timestamp",
+          "imageArn": "NonBlankString",
+          "updatedAt": "Timestamp"
+        },
+        "required": [
+          "createdAt",
+          "imageArn"
+        ]
+      },
+      "ManagedMicrovmImageVersion": {
+        "members": {
+          "createdAt": "Timestamp",
+          "imageArn": "NonBlankString",
+          "imageVersion": "NonBlankString",
+          "updatedAt": "Timestamp"
+        },
+        "required": [
+          "createdAt",
+          "imageArn",
+          "imageVersion"
+        ]
+      },
+      "MicrovmHooks": {
+        "members": {
+          "resume": "HookState",
+          "resumeTimeoutInSeconds": "MicrovmHooksResumeTimeoutInSecondsInteger",
+          "run": "HookState",
+          "runTimeoutInSeconds": "MicrovmHooksRunTimeoutInSecondsInteger",
+          "suspend": "HookState",
+          "suspendTimeoutInSeconds": "MicrovmHooksSuspendTimeoutInSecondsInteger",
+          "terminate": "HookState",
+          "terminateTimeoutInSeconds": "MicrovmHooksTerminateTimeoutInSecondsInteger"
+        }
+      },
+      "MicrovmImageBuildSummary": {
+        "members": {
+          "architecture": "Architecture",
+          "buildId": "NonBlankString",
+          "buildState": "BuildState",
+          "chipset": "Chipset",
+          "chipsetGeneration": "NonBlankString",
+          "createdAt": "Timestamp",
+          "imageArn": "NonBlankString",
+          "imageVersion": "NonBlankString",
+          "stateReason": "String"
+        },
+        "required": [
+          "architecture",
+          "buildId",
+          "buildState",
+          "chipset",
+          "chipsetGeneration",
+          "createdAt",
+          "imageArn",
+          "imageVersion"
+        ]
+      },
+      "MicrovmImageHooks": {
+        "members": {
+          "ready": "HookState",
+          "readyTimeoutInSeconds": "MicrovmImageHooksReadyTimeoutInSecondsInteger",
+          "validate": "HookState",
+          "validateTimeoutInSeconds": "MicrovmImageHooksValidateTimeoutInSecondsInteger"
+        }
+      },
+      "MicrovmImageState": {
+        "enum": [
+          "CREATED",
+          "CREATE_FAILED",
+          "CREATING",
+          "DELETED",
+          "DELETE_FAILED",
+          "DELETING",
+          "UPDATED",
+          "UPDATE_FAILED",
+          "UPDATING"
+        ]
+      },
+      "MicrovmImageSummary": {
+        "members": {
+          "createdAt": "Timestamp",
+          "imageArn": "NonBlankString",
+          "latestActiveImageVersion": "NonBlankString",
+          "latestFailedImageVersion": "NonBlankString",
+          "name": "ImageName",
+          "state": "MicrovmImageState"
+        },
+        "required": [
+          "createdAt",
+          "imageArn",
+          "name",
+          "state"
+        ]
+      },
+      "MicrovmImageVersionState": {
+        "enum": [
+          "DELETED",
+          "DELETE_FAILED",
+          "DELETING",
+          "FAILED",
+          "IN_PROGRESS",
+          "PENDING",
+          "SUCCESSFUL"
+        ]
+      },
+      "MicrovmImageVersionStatus": {
+        "enum": [
+          "ACTIVE",
+          "INACTIVE"
+        ]
+      },
+      "MicrovmImageVersionSummary": {
+        "members": {
+          "additionalOsCapabilities": "CapabilityList",
+          "baseImageArn": "NonBlankString",
+          "baseImageVersion": "Version",
+          "buildRoleArn": "RoleArn",
+          "codeArtifact": "CodeArtifact",
+          "cpuConfigurations": "CpuConfigurationList",
+          "createdAt": "Timestamp",
+          "description": "String",
+          "egressNetworkConnectors": "MicrovmImageVersionSummaryEgressNetworkConnectorsList",
+          "environmentVariables": "EnvironmentVariableMap",
+          "hooks": "Hooks",
+          "imageArn": "NonBlankString",
+          "imageVersion": "NonBlankString",
+          "logging": "Logging",
+          "resources": "ResourcesList",
+          "state": "MicrovmImageVersionState",
+          "stateReason": "String",
+          "status": "MicrovmImageVersionStatus",
+          "tags": "Tags",
+          "updatedAt": "Timestamp"
+        },
+        "required": [
+          "baseImageArn",
+          "buildRoleArn",
+          "codeArtifact",
+          "createdAt",
+          "imageArn",
+          "imageVersion",
+          "state",
+          "status"
+        ]
+      },
+      "MicrovmItem": {
+        "members": {
+          "imageArn": "MicrovmImageArn",
+          "imageVersion": "Version",
+          "microvmId": "MicrovmIdentifier",
+          "startedAt": "Timestamp",
+          "state": "MicrovmState"
+        },
+        "required": [
+          "imageArn",
+          "imageVersion",
+          "microvmId",
+          "startedAt",
+          "state"
+        ]
+      },
+      "MicrovmState": {
+        "enum": [
+          "PENDING",
+          "RUNNING",
+          "SUSPENDED",
+          "SUSPENDING",
+          "TERMINATED",
+          "TERMINATING"
+        ]
+      },
+      "PortRange": {
+        "members": {
+          "endPort": "PortNumber",
+          "startPort": "PortNumber"
+        },
+        "required": [
+          "endPort",
+          "startPort"
+        ]
+      },
+      "PortSpecification": {
+        "members": {
+          "allPorts": "Unit",
+          "port": "PortNumber",
+          "range": "PortRange"
+        }
+      },
+      "ResourceConflictException": {
+        "members": {
+          "Type": "String",
+          "message": "String"
+        }
+      },
+      "ResourceNotFoundException": {
+        "members": {
+          "message": "String",
+          "resourceId": "String",
+          "resourceType": "String"
+        },
+        "required": [
+          "message"
+        ]
+      },
+      "Resources": {
+        "members": {
+          "minimumMemoryInMiB": "Integer"
+        },
+        "required": [
+          "minimumMemoryInMiB"
+        ]
+      },
+      "ResumeMicrovmRequest": {
+        "members": {
+          "microvmIdentifier": "MicrovmIdentifier"
+        },
+        "required": [
+          "microvmIdentifier"
+        ]
+      },
+      "RunMicrovmRequest": {
+        "members": {
+          "clientToken": "RunMicrovmRequestClientTokenString",
+          "egressNetworkConnectors": "NetworkConnectorList",
+          "executionRoleArn": "RoleArn",
+          "idlePolicy": "IdlePolicy",
+          "imageIdentifier": "MicrovmImageIdentifier",
+          "imageVersion": "Version",
+          "ingressNetworkConnectors": "NetworkConnectorList",
+          "logging": "Logging",
+          "maximumDurationInSeconds": "RunMicrovmRequestMaximumDurationInSecondsInteger",
+          "runHookPayload": "RunMicrovmRequestRunHookPayloadString"
+        },
+        "required": [
+          "imageIdentifier"
+        ]
+      },
+      "RunMicrovmResponse": {
+        "members": {
+          "egressNetworkConnectors": "NetworkConnectorList",
+          "endpoint": "RunMicrovmResponseEndpointString",
+          "executionRoleArn": "RoleArn",
+          "idlePolicy": "IdlePolicy",
+          "imageArn": "MicrovmImageArn",
+          "imageVersion": "Version",
+          "ingressNetworkConnectors": "NetworkConnectorList",
+          "maximumDurationInSeconds": "Integer",
+          "microvmId": "MicrovmIdentifier",
+          "startedAt": "Timestamp",
+          "state": "MicrovmState",
+          "stateReason": "NonBlankString",
+          "terminatedAt": "Timestamp"
+        },
+        "required": [
+          "endpoint",
+          "imageArn",
+          "imageVersion",
+          "maximumDurationInSeconds",
+          "microvmId",
+          "startedAt",
+          "state"
+        ]
+      },
+      "ServiceException": {
+        "members": {
+          "Type": "String",
+          "message": "String"
+        }
+      },
+      "ServiceQuotaExceededException": {
+        "members": {
+          "message": "String",
+          "quotaCode": "String",
+          "resourceId": "String",
+          "resourceType": "String",
+          "serviceCode": "String"
+        }
+      },
+      "SnapshotBuild": {
+        "members": {
+          "codeInstallSizeInBytes": "Long",
+          "diskSnapshotSizeInBytes": "Long",
+          "memorySnapshotSizeInBytes": "Long"
+        }
+      },
+      "SuspendMicrovmRequest": {
+        "members": {
+          "microvmIdentifier": "MicrovmIdentifier"
+        },
+        "required": [
+          "microvmIdentifier"
+        ]
+      },
+      "TagResourceRequest": {
+        "members": {
+          "Resource": "TaggableResource",
+          "Tags": "Tags"
+        },
+        "required": [
+          "Resource",
+          "Tags"
+        ]
+      },
+      "TerminateMicrovmRequest": {
+        "members": {
+          "microvmIdentifier": "MicrovmIdentifier"
+        },
+        "required": [
+          "microvmIdentifier"
+        ]
+      },
+      "ThrottlingException": {
+        "members": {
+          "message": "String",
+          "quotaCode": "String",
+          "retryAfterSeconds": "Integer",
+          "serviceCode": "String"
+        }
+      },
+      "TooManyRequestsException": {
+        "members": {
+          "Type": "String",
+          "message": "String"
+        }
+      },
+      "UntagResourceRequest": {
+        "members": {
+          "Resource": "TaggableResource",
+          "TagKeys": "TagKeyList"
+        },
+        "required": [
+          "Resource",
+          "TagKeys"
+        ]
+      },
+      "UpdateMicrovmImageRequest": {
+        "members": {
+          "additionalOsCapabilities": "CapabilityList",
+          "baseImageArn": "NonBlankString",
+          "baseImageVersion": "Version",
+          "buildRoleArn": "RoleArn",
+          "clientToken": "UpdateMicrovmImageRequestClientTokenString",
+          "codeArtifact": "CodeArtifact",
+          "cpuConfigurations": "CpuConfigurationList",
+          "description": "String",
+          "egressNetworkConnectors": "UpdateMicrovmImageRequestEgressNetworkConnectorsList",
+          "environmentVariables": "EnvironmentVariableMap",
+          "hooks": "Hooks",
+          "imageIdentifier": "MicrovmImageIdentifier",
+          "logging": "Logging",
+          "resources": "ResourcesList"
+        },
+        "required": [
+          "baseImageArn",
+          "buildRoleArn",
+          "codeArtifact",
+          "imageIdentifier"
+        ]
+      },
+      "UpdateMicrovmImageResponse": {
+        "members": {
+          "additionalOsCapabilities": "CapabilityList",
+          "baseImageArn": "NonBlankString",
+          "baseImageVersion": "Version",
+          "buildRoleArn": "RoleArn",
+          "codeArtifact": "CodeArtifact",
+          "cpuConfigurations": "CpuConfigurationList",
+          "createdAt": "Timestamp",
+          "description": "String",
+          "egressNetworkConnectors": "UpdateMicrovmImageResponseEgressNetworkConnectorsList",
+          "environmentVariables": "EnvironmentVariableMap",
+          "hooks": "Hooks",
+          "imageArn": "NonBlankString",
+          "imageVersion": "NonBlankString",
+          "latestActiveImageVersion": "NonBlankString",
+          "latestFailedImageVersion": "NonBlankString",
+          "logging": "Logging",
+          "name": "ImageName",
+          "resources": "ResourcesList",
+          "state": "MicrovmImageState",
+          "updatedAt": "Timestamp"
+        },
+        "required": [
+          "baseImageArn",
+          "buildRoleArn",
+          "codeArtifact",
+          "createdAt",
+          "imageArn",
+          "imageVersion",
+          "name",
+          "state",
+          "updatedAt"
+        ]
+      },
+      "UpdateMicrovmImageVersionRequest": {
+        "members": {
+          "imageIdentifier": "MicrovmImageIdentifier",
+          "imageVersion": "NonBlankString",
+          "status": "MicrovmImageVersionStatus"
+        },
+        "required": [
+          "imageIdentifier",
+          "imageVersion",
+          "status"
+        ]
+      },
+      "UpdateMicrovmImageVersionResponse": {
+        "members": {
+          "additionalOsCapabilities": "CapabilityList",
+          "baseImageArn": "NonBlankString",
+          "baseImageVersion": "Version",
+          "buildRoleArn": "RoleArn",
+          "codeArtifact": "CodeArtifact",
+          "cpuConfigurations": "CpuConfigurationList",
+          "createdAt": "Timestamp",
+          "description": "String",
+          "egressNetworkConnectors": "UpdateMicrovmImageVersionResponseEgressNetworkConnectorsList",
+          "environmentVariables": "EnvironmentVariableMap",
+          "hooks": "Hooks",
+          "imageArn": "NonBlankString",
+          "imageVersion": "NonBlankString",
+          "logging": "Logging",
+          "resources": "ResourcesList",
+          "state": "MicrovmImageVersionState",
+          "stateReason": "String",
+          "status": "MicrovmImageVersionStatus",
+          "tags": "Tags",
+          "updatedAt": "Timestamp"
+        },
+        "required": [
+          "baseImageArn",
+          "buildRoleArn",
+          "codeArtifact",
+          "createdAt",
+          "imageArn",
+          "imageVersion",
+          "state",
+          "status"
+        ]
+      },
+      "ValidationException": {
+        "members": {
+          "message": "String"
+        }
+      }
+    }
+  }
 }
