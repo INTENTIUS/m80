@@ -35,6 +35,7 @@ Nothing here is required — m80 with no arguments is the one in the quick start
 | `-version` | | Print the version and exit |
 | `-build-delay` | `1s` | How long one build state transition takes on the injected clock |
 | `-vm-stub-body` | | File whose contents a VM's endpoint returns, instead of m80's default |
+| `-vm-tls-addr` | off | Also serve HTTPS on this address, with a self-signed certificate for `*.lambda-microvm.<region>.on.aws`, so a VM's endpoint answers at `https://<endpoint>/` once the name resolves to m80 |
 | `-serve-sts` | off | Answer `sts:GetCallerIdentity`, for a consumer whose startup gate calls it. Not an STS emulation — every other action gets 501 |
 | `-enable-injection` | off | Expose the failure-injection levers at `POST /_m80/inject` |
 | `-max-account-memory-mib` | `4096` | Account allocated-memory ceiling across running VMs; `0` to uncap |
@@ -120,6 +121,15 @@ curl "$M80/" -H "Host: $(curl -s "$M80/2025-09-09/microvms/$VM" | jq -r .endpoin
 # or by path, when forging a Host header is inconvenient
 curl "$M80/_m80/vm/$VM/" -H "X-aws-proxy-auth: $TOK"
 ```
+
+The service hands the endpoint out as HTTPS. To call it exactly that way, start m80 with `-vm-tls-addr :8443` and send the hostname to that port. The certificate is self-signed, minted at startup for `*.lambda-microvm.<region>.on.aws`, so the client skips verification:
+
+```sh
+EP=$(curl -s "$M80/2025-09-09/microvms/$VM" | jq -r .endpoint)
+curl -k --connect-to "$EP:443:localhost:8443" "https://$EP/" -H "X-aws-proxy-auth: $TOK"
+```
+
+In a test environment, point DNS for `lambda-microvm.<region>.on.aws` and the names under it at m80 and forward port 443 to the HTTPS port; then `curl -k https://$EP/` works unchanged. The [KubeMicroVM harness](kubemicrovm.md#calling-vm-endpoints-from-the-suite) does this. The HTTPS listener answers everything the HTTP one does, not only endpoints.
 
 The response body is m80's default stub, or whatever `-vm-stub-body <file>` points at — against real AWS this is the image's own app, so it is the one part of the endpoint m80 cannot copy. Either way an `X-M80-State-Marker` header carries a counter that survives suspend and resume, so a client can prove the VM kept its state.
 

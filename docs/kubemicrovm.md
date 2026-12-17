@@ -91,6 +91,21 @@ Results land in `uat-results/`, of which `report.html` is the readable one. `uat
 
 The runner image takes the `microvm` CLI from `uat/microvm-linux-amd64` or `uat/microvm-linux-arm64` when the one for your architecture is there, so a CLI you built yourself is the one the suite runs. Otherwise it downloads the CLI from KubeMicroVM's latest release, or from the release `MICROVM_CLI_VERSION` names (`MICROVM_CLI_VERSION=v1.0.19 just uat-run`).
 
+## Calling VM endpoints from the suite
+
+Several cases call a MicroVM's own endpoint the way the service hands it out: `curl -sk https://<uuid>.lambda-microvm.<region>.on.aws/` with a token from `microvm token --direct`, expecting a body containing `"status":"ok"`. The call comes from the runner container, which sits on k3d's docker network and does not use cluster DNS, and the hostname resolves publicly to AWS. Run both scripts with `M80_VM_ENDPOINTS=1` to keep that call on m80:
+
+```sh
+M80_IMAGE=m80:candidate M80_VM_ENDPOINTS=1 ./uat/up.sh
+M80_VM_ENDPOINTS=1 KUBEMICROVM=/path/to/KubeMicroVM ./uat/run.sh
+```
+
+- `up.sh` starts m80 with `-vm-tls-addr :8443`, exposed as NodePort 30443, and with `-vm-stub-body` pointing at a ConfigMap holding `{"status":"ok"}`.
+- `run.sh` starts a helper container, `m80-uat-endpoints`, on the same network. It answers DNS for `lambda-microvm.<region>.on.aws` and every name under it with its own address and passes port 443 through to that NodePort. The runner uses it as its DNS server; docker's resolver still answers everything else. TLS ends at m80, which presents a self-signed certificate for the region's wildcard name, which the suite's curl accepts because it skips verification.
+- `microvm token --direct` already reaches m80, because the runner's `AWS_ENDPOINT_URL` points at it.
+
+The variable is off by default because `-vm-tls-addr` is newer than the m80 image KubeMicroVM's own gate pins, and m80 exits on a flag it does not know. m80's CI turns it on.
+
 ## What is running
 
 | Piece | Why |
@@ -109,7 +124,7 @@ Worth stating because it reads the other way round at first glance: **the MicroV
 
 Nor does this harness need the S3 bucket or the IAM build role to exist. m80 accepts both as opaque strings and fetches nothing, so every case here passes against a bucket that was never created. Validating the provisioning of those prerequisites is a real and separate job, and [docs/floci.md](floci.md) says which layer does it.
 
-Every default is an environment variable — `NS`, `M80_IMAGE`, `CHART_VERSION`, `REGION`, `MAX_ACCOUNT_MEMORY_MIB` — except the cluster itself, whose name and shape are declared in `uat/cluster/cluster.ts` and built into the config `k3d cluster create --config` consumes. Read the top of `uat/up.sh` for the current values.
+Every default is an environment variable — `NS`, `M80_IMAGE`, `CHART_VERSION`, `REGION`, `MAX_ACCOUNT_MEMORY_MIB`, `M80_VM_ENDPOINTS` — except the cluster itself, whose name and shape are declared in `uat/cluster/cluster.ts` and built into the config `k3d cluster create --config` consumes. Read the top of `uat/up.sh` for the current values.
 
 To test a build of your own, `M80_IMAGE=m80:candidate ./uat/up.sh` — a locally built image is imported into the cluster rather than pulled.
 

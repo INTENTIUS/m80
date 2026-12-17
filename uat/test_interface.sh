@@ -35,6 +35,7 @@ case "${tool} \$*" in
     "kubectl create namespace"*) echo "kind: Namespace" ;;
     "k3d kubeconfig get"*) echo "    server: https://0.0.0.0:6443" ;;
     "docker image inspect"*) exit 1 ;;
+    "docker inspect"*) echo "172.30.0.9" ;;
 esac
 exit 0
 STUB
@@ -83,6 +84,15 @@ else
     pass "up.sh refuses an argument"
 fi
 
+# ── the opt-in for VM endpoints stays opt-in ────────────────────────────────
+# shellcheck disable=SC2016
+check "no -vm-tls-addr unless M80_VM_ENDPOINTS=1" bash -c '! grep -q vm-tls-addr "$1"' _ "${applied}"
+up M80_VM_ENDPOINTS=1 || { fail "up.sh runs with M80_VM_ENDPOINTS=1"; cat "${work}/up.out" >&2; }
+endpoint_args="$(sed -n 's/^ *args: //p' "${applied}" | head -1)"
+check "M80_VM_ENDPOINTS=1 passes -vm-tls-addr" grep -q '"-vm-tls-addr", ":8443"' <<<"${endpoint_args}"
+check "M80_VM_ENDPOINTS=1 publishes the HTTPS NodePort" grep -q 'nodePort: 30443' "${applied}"
+check "M80_VM_ENDPOINTS=1 stubs {\"status\":\"ok\"}" logged 'stub-body.json={"status":"ok"}]'
+
 # ── run.sh passes extra arguments through to Robot Framework ────────────────
 : > "${log}"
 env -i HOME="${HOME}" PATH="${stubs}:${PATH}" KUBEMICROVM="${work}" RESULTS="${work}/results" \
@@ -91,6 +101,12 @@ env -i HOME="${HOME}" PATH="${stubs}:${PATH}" KUBEMICROVM="${work}" RESULTS="${w
 runner_call="$(grep '^docker \[run\]' "${log}" | tail -1)"
 check "run.sh passes extra arguments to robot, before tests/" \
     grep -qF -- "[--exclude] [m80-endpoint-auth] [--test] [QS-07 Curl Endpoint Returns OK] [tests/]" <<<"${runner_call}"
+
+: > "${log}"
+env -i HOME="${HOME}" PATH="${stubs}:${PATH}" KUBEMICROVM="${work}" RESULTS="${work}/results" \
+    M80_VM_ENDPOINTS=1 "${HERE}/run.sh" >/dev/null 2>&1 || fail "run.sh runs with M80_VM_ENDPOINTS=1"
+check "M80_VM_ENDPOINTS=1 gives the runner the endpoints DNS" \
+    grep -qF -- "[--dns] [172.30.0.9]" <<<"$(grep '^docker \[run\] \[--rm\]' "${log}" | tail -1)"
 
 # ── the Dockerfile's CLI ────────────────────────────────────────────────────
 # KubeMicroVM's patch script treats a Dockerfile containing "COPY microvm-linux-"
@@ -124,6 +140,22 @@ elif [ -n "${CI:-}" ]; then
     fail "a docker daemon, to run ${OLDEST_IMAGE}"
 else
     echo "skip  no docker daemon: the flags were not tried against ${OLDEST_IMAGE}" >&2
+fi
+
+# ── the opt-in flags, against this source ───────────────────────────────────
+# They are not the old image's to accept; this checks they are m80's.
+flags=()
+while IFS= read -r f; do flags+=("${f}"); done \
+    < <(python3 -c 'import json,sys; print("\n".join(json.loads(sys.argv[1])))' "${endpoint_args}")
+if command -v go >/dev/null 2>&1; then
+    if out="$(cd "${HERE}/.." && go run ./cmd/m80 "${flags[@]}" -version 2>&1)"; then
+        pass "this source accepts ${flags[*]}"
+    else
+        fail "this source accepts ${flags[*]}"
+        printf '%s\n' "${out}" >&2
+    fi
+else
+    echo "skip  no go toolchain: the opt-in flags were not tried against this source" >&2
 fi
 
 if [ "${failures}" -gt 0 ]; then

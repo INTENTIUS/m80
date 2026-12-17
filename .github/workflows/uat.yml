@@ -39,6 +39,11 @@ env:
   # (uat/README.md); this run sets the version it means.
   CHART_VERSION: 1.0.19
   MICROVM_CLI_VERSION: v1.0.19
+  # The suite's endpoint cases curl https://<uuid>.lambda-microvm.<region>.on.aws/
+  # from the runner. This serves those over HTTPS from the candidate and
+  # resolves the names to it (docs/kubemicrovm.md). Off in up.sh by default,
+  # because the image KubeMicroVM's gate pins has no -vm-tls-addr.
+  M80_VM_ENDPOINTS: "1"
 
 jobs:
   # The landing page's commands, literally. `docker run` the candidate, the
