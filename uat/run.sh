@@ -16,7 +16,7 @@ are passed through to Robot Framework, so a single suite can be selected with
 --suite, or a case with --test.
 
 Overridable by environment variable: CLUSTER, NS, REGION, ACCOUNT_ID,
-CHART_VERSION, RESULTS.
+CHART_VERSION, RESULTS, MICROVM_CLI_VERSION.
 
 Guide: docs/kubemicrovm.md
 USAGE
@@ -32,7 +32,10 @@ KUBEMICROVM="${KUBEMICROVM:?set KUBEMICROVM to a KubeMicroVM checkout}"
 RESULTS="${RESULTS:-$(pwd)/uat-results}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-docker build -q -t m80-uat-runner "${HERE}" >/dev/null
+# The microvm CLI comes from uat/microvm-linux-<arch> when that file exists,
+# otherwise from the release MICROVM_CLI_VERSION names (default: the latest).
+docker build -q --build-arg "MICROVM_CLI_VERSION=${MICROVM_CLI_VERSION:-latest}" \
+  -t m80-uat-runner "${HERE}" >/dev/null
 
 work="$(mktemp -d)"
 trap 'rm -rf "${work}"' EXIT

@@ -14,7 +14,7 @@ just uat-down
 |---|---|
 | `up.sh` | Brings the cluster and the whole stack up. Idempotent; re-running recreates the cluster |
 | `run.sh` | Builds the runner image and runs the suite inside it |
-| `Dockerfile` | The runner: Robot Framework, `kubectl`, the `microvm` CLI, the AWS CLI |
+| `Dockerfile` | The runner: Robot Framework, `kubectl`, the `microvm` CLI, the AWS CLI. The CLI is `uat/microvm-linux-<arch>` when that file exists, otherwise downloaded from the release `MICROVM_CLI_VERSION` names (default: the latest) |
 | `matrix.py` | Turns a Robot `output.xml` into the pass matrix table |
 | `test_interface.sh` | Checks the interface below, with no cluster |
 
@@ -30,6 +30,6 @@ KubeMicroVM's release gate shallow-clones m80's `main` and runs these scripts wi
 - `up.sh` names the cluster `m80-uat`, the namespace `kube-microvm` and the deployment `m80`.
 - Every flag `up.sh` passes m80 by default is accepted by the oldest image they pin. m80 exits on a flag it does not know, so a newer flag is passed only when a variable that is off by default asks for it.
 - `run.sh` passes extra arguments through to Robot Framework.
-- `Dockerfile` builds with a `microvm-linux-<arch>` binary placed in `uat/`. Their patch script also matches the `RUN curl` line that downloads the CLI, and treats a Dockerfile that contains `COPY microvm-linux-` as already patched.
+- `Dockerfile` builds with a `microvm-linux-<arch>` binary placed in `uat/`, and uses it in place of the download when it is there. Their patch script copies the binary in, then looks for the old `RUN curl` line to rewrite; finding none, it warns and leaves the Dockerfile alone, which is correct. It treats a Dockerfile that contains `COPY microvm-linux-` as already patched and then skips copying the binary, so the Dockerfile must not contain that text.
 
 `./uat/test_interface.sh` checks each of these in a few seconds. It runs `up.sh` and `run.sh` against stubbed tools, and runs the default flags through the v0.4.1 image. It is part of `just check` and CI.

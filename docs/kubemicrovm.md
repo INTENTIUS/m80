@@ -89,6 +89,8 @@ just uat-down
 
 Results land in `uat-results/`, of which `report.html` is the readable one. `uat/matrix.py` turns `output.xml` into the table below.
 
+The runner image takes the `microvm` CLI from `uat/microvm-linux-amd64` or `uat/microvm-linux-arm64` when the one for your architecture is there, so a CLI you built yourself is the one the suite runs. Otherwise it downloads the CLI from KubeMicroVM's latest release, or from the release `MICROVM_CLI_VERSION` names (`MICROVM_CLI_VERSION=v1.0.19 just uat-run`).
+
 ## What is running
 
 | Piece | Why |

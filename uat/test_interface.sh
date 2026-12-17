@@ -96,6 +96,13 @@ check "run.sh passes extra arguments to robot, before tests/" \
 # KubeMicroVM's patch script treats a Dockerfile containing "COPY microvm-linux-"
 # as already patched and then skips copying its CLI into uat/. Saying it here
 # would cost them the binary they built.
+# shellcheck disable=SC2016 # literal text, not an expansion
+check "the Dockerfile prefers uat/microvm-linux-<arch>" \
+    grep -qF '/tmp/cli/microvm-linux-${TARGETARCH}' "${HERE}/Dockerfile"
+check "the Dockerfile's CLI download can be pinned" grep -q '^ARG MICROVM_CLI_VERSION' "${HERE}/Dockerfile"
+# shellcheck disable=SC2016
+check ".dockerignore keeps microvm-linux-<arch> in the context" \
+    bash -c '! grep -q "microvm" "$1"' _ "${HERE}/.dockerignore"
 if grep -q 'COPY microvm-linux-' "${HERE}/Dockerfile"; then
     fail "the Dockerfile does not look already patched to KubeMicroVM's script"
 else
