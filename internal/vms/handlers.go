@@ -109,7 +109,9 @@ func (h *handlers) list(w http.ResponseWriter, r *http.Request) {
 			matched = append(matched, vm)
 		}
 	}
-	page, next, perr := paging.Slice(q, paging.Standard, 50, "ListMicrovms|"+region+"|"+image+"|"+version, matched)
+	page, next, perr := paging.Slice(q, paging.Standard, 50, "ListMicrovms|"+region+"|"+image+"|"+version, matched,
+		// MicroVMs by start time, then id (list-sort-order).
+		func(vm VM) string { return paging.Num(vm.StartedAt.UnixNano()) + vm.ID })
 	if perr != nil {
 		perr.Write(w)
 		return

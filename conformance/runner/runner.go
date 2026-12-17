@@ -113,6 +113,9 @@ type ItemShape struct {
 	// MinItems guards against a target that returns an empty list and
 	// vacuously satisfies every member check.
 	MinItems int `json:"minItems,omitempty"`
+	// MaxItems bounds the list from above when set. A filter that drops
+	// nothing is a divergence a minimum alone cannot see.
+	MaxItems int `json:"maxItems,omitempty"`
 }
 
 type Outcome string
@@ -351,7 +354,13 @@ func (r *Runner) runStep(s Scenario, st Step, vars map[string]string) (Outcome, 
 			}
 		}
 
-		outcome, detail, fixture, divergedOnly := r.check(s, st, status, body, errType, observed)
+		// A bodyMatch may name a captured value, such as the id a list is
+		// expected to return first.
+		checked := st
+		if len(st.Expect.BodyMatch) > 0 {
+			checked.Expect.BodyMatch = json.RawMessage(substitute(string(st.Expect.BodyMatch), vars))
+		}
+		outcome, detail, fixture, divergedOnly := r.check(s, checked, status, body, errType, observed)
 		// Captures come off a merely-diverging body too. Without them the
 		// next step has no id to act on and -keep-going would be pointless.
 		if outcome == Pass || divergedOnly {
@@ -581,6 +590,9 @@ func matchItemShape(shape ItemShape, body []byte) (string, bool) {
 	}
 	if len(items) < shape.MinItems {
 		return fmt.Sprintf("item shape: %d items, want at least %d", len(items), shape.MinItems), false
+	}
+	if shape.MaxItems > 0 && len(items) > shape.MaxItems {
+		return fmt.Sprintf("item shape: %d items, want at most %d", len(items), shape.MaxItems), false
 	}
 
 	want := map[string]bool{}
