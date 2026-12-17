@@ -55,4 +55,4 @@ Anything else belongs to a general AWS emulator, reached through `AWS_ENDPOINT_U
 
 ## Where the answers come from
 
-Wire shapes come from the SDK service model, and behaviour from the AWS docs and recordings of the live service ([API surface](api-surface.md#sources-of-truth)). Where neither decides, m80 omits, reuses or refuses before it invents ([when m80 has not seen it](unrecorded.md)).
+Wire shapes come from AWS's service models for Lambda Microvms and Lambda Core, as botocore publishes them, and behaviour from the AWS docs and recordings of the live service ([API surface](api-surface.md#sources-of-truth)). Where neither decides, m80 omits, reuses or refuses before it invents ([when m80 has not seen it](unrecorded.md)).

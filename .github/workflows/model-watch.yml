@@ -1,8 +1,10 @@
 name: Model freshness watch
 
-# The operation inventory was extracted by hand and every coverage number in
-# the conformance report is measured against it. When AWS adds an operation or
-# changes a route, that number starts lying silently. This job is the alarm.
+# Compares conformance/inventory.json with AWS's own service models (botocore's
+# Lambda Microvms and Lambda Core) and with m80's routes. Known differences are
+# on conformance/accepted-drift.json, each under the issue that fixes it. Any
+# other difference, or an accepted entry that no longer matches, opens an
+# issue. A model that cannot be fetched fails the job.
 on:
   schedule:
     - cron: "17 6 * * 1" # Mondays, 06:17 UTC
@@ -29,7 +31,7 @@ jobs:
       - name: Build the watch
         run: go build -o "$RUNNER_TEMP/modelwatch" ./conformance/cmd/modelwatch
 
-      - name: Check inventory against upstream service models
+      - name: Check the inventory against AWS's models
         id: watch
         run: |
           set +e
@@ -37,7 +39,8 @@ jobs:
           status=${PIPESTATUS[0]}
           echo "status=$status" >> "$GITHUB_OUTPUT"
           echo "report=$RUNNER_TEMP/drift.txt" >> "$GITHUB_OUTPUT"
-          # 0 no drift, 1 drift (reported below), anything else is an error.
+          # 0 every finding accepted, 1 drift (reported below), 2 a model
+          # could not be fetched or parsed.
           if [ "$status" -gt 1 ]; then
             echo "::error::modelwatch failed with exit $status (fetch or parse error), not drift"
             exit "$status"
@@ -52,15 +55,15 @@ jobs:
           script: |
             const fs = await import('node:fs');
             const report = fs.readFileSync(process.env.REPORT, 'utf8');
-            const title = 'Model drift: upstream service models diverge from inventory.json';
+            const title = 'Model drift: AWS service models diverge from inventory.json';
             const body = [
-              'The scheduled model watch found drift between the upstream service models',
-              'and the committed `conformance/inventory.json`.',
+              'The scheduled model watch found differences between AWS service models',
+              'and `conformance/inventory.json` that `conformance/accepted-drift.json`',
+              'does not hold, or accepted entries that no longer match anything.',
               '',
-              'Coverage numbers in the conformance report are measured against that',
-              'inventory, so until this is reconciled they understate or overstate what',
-              'the suite actually covers. Reconciling means updating the inventory *and*',
-              'authoring cases for anything newly added.',
+              'For each new finding, either make m80 match the model and run',
+              '`go run ./conformance/cmd/modelwatch -update`, or file an issue and add',
+              'the line to the accepted list under it. Delete stale entries.',
               '',
               '```',
               report.trim(),

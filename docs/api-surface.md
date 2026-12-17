@@ -2,15 +2,14 @@
 
 ## Sources of truth
 
-The API ships as an SDK service model, in three copies that agree.
+AWS publishes the API as service models in `aws/api-models-aws`. botocore carries the same models as `service-2.json`.
 
 | Source | Use |
 |--------|-----|
-| `service-2.json` vendored in KubeMicroVM's `operator-aws-client` | The operation inventory was extracted from it |
-| aws-sdk-go-v2 (`service/lambdamicrovms`, `service/lambdacore`; Smithy models `lambda-microvms.json` and `lambda-core.json`) | The wire-parity reference. AWS publishes it continuously, and `just model-watch` checks the inventory against it |
+| botocore `lambda-microvms/2025-09-09` and `lambda-core/2026-04-30` | The operation inventory, `conformance/inventory.json`, is generated from them. `just model-watch` compares the two and fails on any difference that `conformance/accepted-drift.json` does not list |
 | AWS API reference docs | Semantics and the error taxonomy |
 
-Where all three are silent, a [recording](conformance.md) of the live service decides. Where nothing was recorded, [the rule](unrecorded.md) does.
+Where both are silent, a [recording](conformance.md) of the live service decides. Where nothing was recorded, [the rule](unrecorded.md) does.
 
 ## Operations
 
