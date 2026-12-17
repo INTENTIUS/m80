@@ -318,3 +318,39 @@ func TestExplainQuotaNamesTheNumbersAndTheKnob(t *testing.T) {
 func TestExplainQuotaToleratesNilLogger(t *testing.T) {
 	ExplainQuota(nil, 1, 2, 3)
 }
+
+// A per-operation rate limits that operation alone.
+func TestPerOperationRate(t *testing.T) {
+	srv, _, clk := harness(t, Config{OperationRates: map[string]int{"GetMicrovm": 2}})
+	get(srv, vmPath)
+	get(srv, vmPath)
+	rec, doc := get(srv, vmPath)
+	if rec.Code != http.StatusTooManyRequests || rec.Header().Get("X-Amzn-Errortype") != "ThrottlingException" {
+		t.Fatalf("third GetMicrovm: %d %v", rec.Code, doc)
+	}
+	if rec, _ := get(srv, connPath); rec.Code != http.StatusOK {
+		t.Errorf("another operation was throttled: %d", rec.Code)
+	}
+	clk.Advance(2 * time.Second)
+	if rec, _ := get(srv, vmPath); rec.Code != http.StatusOK {
+		t.Errorf("window did not roll: %d", rec.Code)
+	}
+}
+
+func TestParseOperationRates(t *testing.T) {
+	if m, err := ParseOperationRates("", false); err != nil || m != nil {
+		t.Fatalf("empty spec: %v %v", m, err)
+	}
+	m, err := ParseOperationRates("RunMicrovm=7, GetMicrovm=0", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m["RunMicrovm"] != 7 || m["SuspendMicrovm"] != 2 || m["GetMicrovm"] != 0 {
+		t.Errorf("got %v", m)
+	}
+	for _, bad := range []string{"RunMicrovm", "RunMicrovm=x", "=3", "RunMicrovm=-1"} {
+		if _, err := ParseOperationRates(bad, false); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+}

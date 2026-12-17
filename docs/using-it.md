@@ -60,6 +60,8 @@ None is required.
 | `-max-concurrent-snapshot-creates` | uncapped | Cap on in-flight image builds |
 | `-throttle-requests-per-interval` | off | Requests allowed per interval before throttling |
 | `-throttle-interval-seconds` | `1` | Length of the throttle interval |
+| `-throttle-operations` | off | `Operation=N,...`: requests per interval for single operations, such as `RunMicrovm=5,SuspendMicrovm=2` |
+| `-throttle-aws-defaults` | off | Apply AWS's documented default rate to each MicroVM operation (`RunMicrovm` 5 a second, `GetMicrovm` 100, and so on). `-throttle-operations` overrides single entries |
 | `-throttle-reason` | | `ThrottleReason` on throttles for the connector and tags families |
 | `-throttle-retry-after-seconds` | | `Retry-After` on throttles; `0` omits it |
 
@@ -108,7 +110,17 @@ curl -X POST localhost:4290/_m80/inject -d '{"target":"build","name":"doomed"}'
 # the next connector of this name settles FAILED with a real reason code
 curl -X POST localhost:4290/_m80/inject \
      -d '{"target":"connector","name":"egress","reasonCode":"SubnetOutOfIPAddresses"}'
+
+# the next RunMicrovm fails with InsufficientCapacityException (500)
+curl -X POST localhost:4290/_m80/inject -d '{"target":"capacity"}'
+
+# the next 2 shell-token requests fail with ConflictException (409); the
+# default operation is CreateMicrovmAuthToken, the default count is 1
+curl -X POST localhost:4290/_m80/inject \
+     -d '{"target":"token-conflict","operation":"CreateMicrovmShellAuthToken","count":2}'
 ```
+
+The last two are keyed by operation, not name. m80 raises neither on its own.
 
 [Lifecycle](lifecycle.md#drift-levers) has the details.
 

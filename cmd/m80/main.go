@@ -22,6 +22,7 @@ import (
 	"github.com/intentius/m80/internal/api"
 	"github.com/intentius/m80/internal/clock"
 	"github.com/intentius/m80/internal/connectors"
+	"github.com/intentius/m80/internal/faults"
 	"github.com/intentius/m80/internal/images"
 	"github.com/intentius/m80/internal/inject"
 	"github.com/intentius/m80/internal/limits"
@@ -66,12 +67,16 @@ func main() {
 	throttleInterval := flag.Int("throttle-interval-seconds", 1, "length of the throttle interval")
 	throttleReason := flag.String("throttle-reason", "",
 		"ThrottleReason on throttles for the connector and tags families; the MicroVM model has no Reason member")
+	opThrottles := flag.String("throttle-operations", "",
+		"per-operation rate limits as Operation=N,... requests per interval, e.g. RunMicrovm=5,SuspendMicrovm=2")
+	awsThrottles := flag.Bool("throttle-aws-defaults", false,
+		"apply AWS's documented default rate for each MicroVM operation (RunMicrovm 5/s, GetMicrovm 100/s, and so on); -throttle-operations overrides single entries")
 	retryAfter := flag.Int("throttle-retry-after-seconds", 0, "Retry-After on throttles; 0 omits it")
 	// Failure injection is destructive by design and nothing under /_m80/ is
 	// signed, so anything that can reach the port can arm a lever. Off unless
 	// asked for, same posture as -serve-sts.
 	enableInjection := flag.Bool("enable-injection", false,
-		"expose the failure-injection levers at POST /_m80/inject, so a consumer pointed at the container can provoke a failed build or a connector failure code")
+		"expose the failure-injection levers at POST /_m80/inject, so a consumer pointed at the container can provoke a failed build, a connector failure code, InsufficientCapacityException on RunMicrovm or ConflictException on a token operation")
 	serveSTS := flag.Bool("serve-sts", false,
 		"answer sts:GetCallerIdentity, for consumers whose startup gate calls it before they will report ready; not an STS emulation, every other action gets 501")
 	flag.Parse()
@@ -96,7 +101,13 @@ func main() {
 		fmt.Fprintf(os.Stderr, "bad -throttle-reason %q; want one of %v\n", *throttleReason, limits.ThrottleReasons)
 		os.Exit(2)
 	}
+	perOp, err := limits.ParseOperationRates(*opThrottles, *awsThrottles)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "bad -throttle-operations: %v\n", err)
+		os.Exit(2)
+	}
 	limitSvc := limits.NewService(clk, limits.Config{
+		OperationRates:               perOp,
 		RequestsPerInterval:          *throttleEvery,
 		IntervalSeconds:              *throttleInterval,
 		Reason:                       *throttleReason,
@@ -105,7 +116,8 @@ func main() {
 		MaxConcurrentSnapshotCreates: *maxSnapshots,
 		MaxMicrovms:                  *maxVMs,
 	})
-	srv.Gate = limitSvc.Gate
+	faultSet := faults.New()
+	srv.Gate = faults.Chain(faultSet.Gate, limitSvc.Gate)
 
 	imageSvc := images.NewService(clk, st, *buildDelay)
 	imageSvc.SnapshotQuota = limitSvc
@@ -134,7 +146,7 @@ func main() {
 	connectorSvc.Users = vmSvc
 	tags.Register(srv, imageSvc, vmSvc, connectorSvc)
 	if *enableInjection {
-		inject.Register(srv, &inject.Service{Images: imageSvc, Connectors: connectorSvc})
+		inject.Register(srv, &inject.Service{Images: imageSvc, Connectors: connectorSvc, Faults: faultSet})
 		log.Warn("failure injection enabled", "path", inject.Path)
 	} else {
 		inject.RegisterDisabled(srv)
