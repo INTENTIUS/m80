@@ -2046,6 +2046,7 @@
           "egressNetworkConnectors": "CreateMicrovmImageRequestEgressNetworkConnectorsList",
           "environmentVariables": "EnvironmentVariableMap",
           "hooks": "Hooks",
+          "kmsKeyIdentifier": "KmsKeyIdentifier",
           "logging": "Logging",
           "name": "ImageName",
           "resources": "ResourcesList",
@@ -2085,6 +2086,7 @@
           "hooks": "Hooks",
           "imageArn": "NonBlankString",
           "imageVersion": "NonBlankString",
+          "kmsKeyIdentifier": "KmsKeyIdentifier",
           "latestActiveImageVersion": "NonBlankString",
           "latestFailedImageVersion": "NonBlankString",
           "logging": "Logging",
@@ -2196,12 +2198,13 @@
         "key": "EnvironmentVariableKey",
         "value": "EnvironmentVariableValue",
         "min": 0,
-        "max": 50
+        "max": 100
       },
       "EnvironmentVariableValue": {
         "type": "string",
         "min": 0,
-        "max": 4096
+        "max": 4096,
+        "sensitive": true
       },
       "GetMicrovmImageBuildInput": {
         "type": "structure",
@@ -2308,6 +2311,7 @@
           "hooks": "Hooks",
           "imageArn": "NonBlankString",
           "imageVersion": "NonBlankString",
+          "kmsKeyIdentifier": "KmsKeyIdentifier",
           "logging": "Logging",
           "resources": "ResourcesList",
           "state": "MicrovmImageVersionState",
@@ -2888,6 +2892,7 @@
           "hooks": "Hooks",
           "imageArn": "NonBlankString",
           "imageVersion": "NonBlankString",
+          "kmsKeyIdentifier": "KmsKeyIdentifier",
           "logging": "Logging",
           "resources": "ResourcesList",
           "state": "MicrovmImageVersionState",
@@ -3268,6 +3273,7 @@
           "environmentVariables": "EnvironmentVariableMap",
           "hooks": "Hooks",
           "imageIdentifier": "MicrovmImageIdentifier",
+          "kmsKeyIdentifier": "KmsKeyIdentifier",
           "logging": "Logging",
           "resources": "ResourcesList"
         },
@@ -3308,6 +3314,7 @@
           "hooks": "Hooks",
           "imageArn": "NonBlankString",
           "imageVersion": "NonBlankString",
+          "kmsKeyIdentifier": "KmsKeyIdentifier",
           "latestActiveImageVersion": "NonBlankString",
           "latestFailedImageVersion": "NonBlankString",
           "logging": "Logging",
@@ -3367,6 +3374,7 @@
           "hooks": "Hooks",
           "imageArn": "NonBlankString",
           "imageVersion": "NonBlankString",
+          "kmsKeyIdentifier": "KmsKeyIdentifier",
           "logging": "Logging",
           "resources": "ResourcesList",
           "state": "MicrovmImageVersionState",

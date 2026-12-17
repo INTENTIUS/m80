@@ -60,61 +60,6 @@ type handlers struct {
 	vms VMChecker
 }
 
-type createRequest struct {
-	Name         *string `json:"name"`
-	BaseImageArn *string `json:"baseImageArn"`
-	BuildRoleArn *string `json:"buildRoleArn"`
-	Description  *string `json:"description"`
-	CodeArtifact *struct {
-		URI string `json:"uri"`
-	} `json:"codeArtifact"`
-	Resources []struct {
-		MinimumMemoryInMiB *int `json:"minimumMemoryInMiB"`
-	} `json:"resources"`
-	CPUConfigurations []struct {
-		Architecture *string `json:"architecture"`
-	} `json:"cpuConfigurations"`
-}
-
-// UNRECORDED: cpu-architecture-invalid — extrapolate
-//
-// architectures validates cpuConfigurations against the model's
-// CpuConfiguration (architecture required) and Architecture enum. It returns
-// the architectures, nil when the member was absent, and one failure per bad
-// entry in the service's validation-message form, with the list path
-// 1-indexed as the service writes list members.
-func (req *createRequest) architectures() ([]string, []string) {
-	if req.CPUConfigurations == nil {
-		return nil, nil
-	}
-	archs := make([]string, 0, len(req.CPUConfigurations))
-	var failures []string
-	for i, c := range req.CPUConfigurations {
-		path := fmt.Sprintf("cpuConfigurations.%d.member.architecture", i+1)
-		switch {
-		case c.Architecture == nil:
-			failures = append(failures, fmt.Sprintf(
-				"Value null at '%s' failed to satisfy constraint: Member must not be null", path))
-		case !validArchitecture(*c.Architecture):
-			failures = append(failures, fmt.Sprintf(
-				"Value '%s' at '%s' failed to satisfy constraint: Member must satisfy enum value set: [%s]",
-				*c.Architecture, path, strings.Join(Architectures, ", ")))
-		default:
-			archs = append(archs, *c.Architecture)
-		}
-	}
-	return archs, failures
-}
-
-func validArchitecture(a string) bool {
-	for _, known := range Architectures {
-		if a == known {
-			return true
-		}
-	}
-	return false
-}
-
 func decode(r *http.Request, into any) error {
 	raw, err := io.ReadAll(r.Body)
 	if err != nil {
@@ -155,7 +100,7 @@ func badRequest(w http.ResponseWriter, message string) {
 
 func (h *handlers) create(w http.ResponseWriter, r *http.Request) {
 	region := api.RegionFromRequest(r)
-	var req createRequest
+	var req imageRequest
 	if err := decode(r, &req); err != nil {
 		badRequest(w, "Invalid request body")
 		return
@@ -164,30 +109,26 @@ func (h *handlers) create(w http.ResponseWriter, r *http.Request) {
 	// Required-member failures are reported together and in the recorded
 	// order: baseImageArn, codeArtifact, buildRoleArn. A client fixing them
 	// one round-trip at a time is a worse experience than the real service.
-	var failures []string
-	if req.BaseImageArn == nil {
-		failures = append(failures, "Value null at 'baseImageArn' failed to satisfy constraint: Member must not be null")
-	}
-	if req.CodeArtifact == nil {
-		failures = append(failures, "Value null at 'codeArtifact' failed to satisfy constraint: Member must not be null")
-	}
-	if req.BuildRoleArn == nil {
-		failures = append(failures, "Value null at 'buildRoleArn' failed to satisfy constraint: Member must not be null")
-	}
-	if req.Name != nil && !namePattern.MatchString(*req.Name) {
-		failures = append(failures, fmt.Sprintf(
-			"Value '%s' at 'name' failed to satisfy constraint: Member must satisfy regular expression pattern: %s",
-			*req.Name, namePatternSource))
-	}
-	archs, archFailures := req.architectures()
-	failures = append(failures, archFailures...)
-	if len(failures) > 0 {
+	if failures := req.constraints(true); len(failures) > 0 {
 		validationError(w, failures)
 		return
 	}
 	if req.Name == nil {
 		validationError(w, []string{"Value null at 'name' failed to satisfy constraint: Member must not be null"})
 		return
+	}
+
+	// UNRECORDED: image-client-token — follow-the-model
+	// clientToken is the model's idempotency token: a retry carrying one this
+	// region has seen answers with the image the first call made, as it
+	// stands now, and makes nothing. The other members of the retry are not
+	// compared with the first; what the service answers when they differ was
+	// never seen. Asked before any quota, as a retry takes no more of one.
+	if token := req.clientToken(); token != "" {
+		if img, ok := h.svc.ByClientToken(region, token); ok {
+			api.WriteJSON(w, http.StatusCreated, createDetail(img))
+			return
+		}
 	}
 
 	// A build is a snapshot create, so the concurrent-snapshot cap applies
@@ -202,30 +143,19 @@ func (h *handlers) create(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	memory := DefaultMemoryMiB
-	if len(req.Resources) > 0 && req.Resources[0].MinimumMemoryInMiB != nil {
-		memory = *req.Resources[0].MinimumMemoryInMiB
-		if !validTier(memory) {
-			badRequest(w, fmt.Sprintf(
-				"Value '%d' at 'resources.minimumMemoryInMiB' failed to satisfy constraint: Member must be one of %v",
-				memory, MemoryTiers))
-			return
-		}
-	}
-
-	if !managedimages.Has(region, *req.BaseImageArn) {
-		badRequest(w, "Invalid base image ARN: "+*req.BaseImageArn)
+	spec, ok := h.spec(w, region, &req)
+	if !ok {
 		return
 	}
+	if req.Tags != nil {
+		spec.Tags = make(map[string]string, len(req.Tags))
+		for k, v := range req.Tags {
+			spec.Tags[k] = v
+		}
+	}
+	spec.ClientToken = req.clientToken()
 
-	img, err := h.svc.Create(region, *req.Name, Spec{
-		BaseImageArn:     *req.BaseImageArn,
-		BuildRoleArn:     *req.BuildRoleArn,
-		CodeURI:          req.CodeArtifact.URI,
-		Description:      req.Description,
-		MemoryMiB:        memory,
-		CPUArchitectures: archs,
-	})
+	img, err := h.svc.Create(region, *req.Name, spec)
 	switch err {
 	case nil:
 	case ErrSnapshotQuota:
@@ -238,6 +168,68 @@ func (h *handlers) create(w http.ResponseWriter, r *http.Request) {
 		panic("images: unexpected create error: " + err.Error())
 	}
 	api.WriteJSON(w, http.StatusCreated, createDetail(img))
+}
+
+// spec checks what the constraint layer does not — the memory tier, the base
+// image and its version, the egress connectors — and returns the Spec a
+// create or update builds from.
+func (h *handlers) spec(w http.ResponseWriter, region string, req *imageRequest) (Spec, bool) {
+	memory := DefaultMemoryMiB
+	if len(req.Resources) > 0 && req.Resources[0].MinimumMemoryInMiB != nil {
+		memory = *req.Resources[0].MinimumMemoryInMiB
+		if !validTier(memory) {
+			badRequest(w, fmt.Sprintf(
+				"Value '%d' at 'resources.minimumMemoryInMiB' failed to satisfy constraint: Member must be one of %v",
+				memory, MemoryTiers))
+			return Spec{}, false
+		}
+	}
+
+	if !managedimages.Has(region, *req.BaseImageArn) {
+		badRequest(w, "Invalid base image ARN: "+*req.BaseImageArn)
+		return Spec{}, false
+	}
+	requested := ""
+	if req.BaseImageVersion != nil {
+		requested = *req.BaseImageVersion
+	}
+	// UNRECORDED: base-image-version — reuse-recorded
+	// A version the catalog does not have is refused in the recorded form
+	// of a base image ARN it does not have. The recording echoed "1.0" for
+	// catalog version "1", so "N" and "N.0" both name version N. An omitted
+	// version builds on the newest AVAILABLE one, as the developer guide
+	// says, and still answers the recorded "1.0".
+	base, ok := managedimages.ResolveVersion(region, *req.BaseImageArn, requested)
+	if !ok {
+		badRequest(w, "Invalid base image version: "+requested)
+		return Spec{}, false
+	}
+	// UNRECORDED: image-egress-arn — reuse-recorded
+	// The model types an image's egress connector as any string. Only ARNs
+	// are accepted, as the service documents the member, and anything else
+	// is refused in the recorded form of a base image ARN it does not know.
+	// Whether the connector exists is not checked here.
+	for _, nc := range req.EgressNetworkConnectors {
+		if !strings.HasPrefix(nc, "arn:") || !strings.Contains(nc, ":network-connector:") {
+			badRequest(w, "Invalid network connector ARN: "+nc)
+			return Spec{}, false
+		}
+	}
+
+	codeURI := ""
+	if req.CodeArtifact.URI != nil {
+		codeURI = *req.CodeArtifact.URI
+	}
+	return Spec{
+		BaseImageArn:     *req.BaseImageArn,
+		BaseVersion:      base,
+		BuildRoleArn:     *req.BuildRoleArn,
+		CodeURI:          codeURI,
+		Description:      req.Description,
+		MemoryMiB:        memory,
+		CPUArchitectures: req.architectures(),
+		Settings:         req.settings(),
+	}, true
 }
 
 func validTier(m int) bool {
@@ -301,54 +293,27 @@ func (h *handlers) update(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var req createRequest
+	var req imageRequest
 	if err := decode(r, &req); err != nil {
 		badRequest(w, "Invalid request body")
 		return
 	}
 
 	// PUT is a full replace, recorded: omitting a required member is a
-	// per-member validation error, not a merge with what is stored.
-	var failures []string
-	if req.BaseImageArn == nil {
-		failures = append(failures, "Value null at 'baseImageArn' failed to satisfy constraint: Member must not be null")
-	}
-	if req.CodeArtifact == nil {
-		failures = append(failures, "Value null at 'codeArtifact' failed to satisfy constraint: Member must not be null")
-	}
-	if req.BuildRoleArn == nil {
-		failures = append(failures, "Value null at 'buildRoleArn' failed to satisfy constraint: Member must not be null")
-	}
-	archs, archFailures := req.architectures()
-	failures = append(failures, archFailures...)
-	if len(failures) > 0 {
+	// per-member validation error, not a merge with what is stored. name
+	// and tags are not members of the update.
+	req.Name, req.Tags = nil, nil
+	if failures := req.constraints(false); len(failures) > 0 {
 		validationError(w, failures)
 		return
 	}
-	if !managedimages.Has(region, *req.BaseImageArn) {
-		badRequest(w, "Invalid base image ARN: "+*req.BaseImageArn)
+	spec, ok := h.spec(w, region, &req)
+	if !ok {
 		return
 	}
+	spec.ClientToken = req.clientToken()
 
-	memory := DefaultMemoryMiB
-	if len(req.Resources) > 0 && req.Resources[0].MinimumMemoryInMiB != nil {
-		memory = *req.Resources[0].MinimumMemoryInMiB
-		if !validTier(memory) {
-			badRequest(w, fmt.Sprintf(
-				"Value '%d' at 'resources.minimumMemoryInMiB' failed to satisfy constraint: Member must be one of %v",
-				memory, MemoryTiers))
-			return
-		}
-	}
-
-	snap, err := h.svc.Update(img, Spec{
-		BaseImageArn:     *req.BaseImageArn,
-		BuildRoleArn:     *req.BuildRoleArn,
-		CodeURI:          req.CodeArtifact.URI,
-		Description:      req.Description,
-		MemoryMiB:        memory,
-		CPUArchitectures: archs,
-	})
+	snap, err := h.svc.Update(img, spec)
 	switch err {
 	case nil:
 	case ErrImageDeleting:

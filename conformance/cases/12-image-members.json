@@ -1,0 +1,155 @@
+{
+  "id": "image-members",
+  "params": {
+    "baseImageArn": "arn:aws:lambda:${region}:aws:microvm-image:al2023-1",
+    "buildRoleArn": "arn:aws:iam::123456789012:role/m80-conformance-build",
+    "codeArtifactUri": "s3://m80-conformance-123456789012-use2/code.zip",
+    "egressConnector": "arn:aws:lambda:${region}:aws:network-connector:aws-network-connector:INTERNET_EGRESS",
+    "kmsKey": "alias/m80-conformance"
+  },
+  "tags": [
+    "documented-only"
+  ],
+  "steps": [
+    {
+      "name": "create-every-member",
+      "operation": "CreateMicrovmImage",
+      "method": "POST",
+      "path": "/2025-09-09/microvm-images",
+      "body": {
+        "name": "m80-conf-members",
+        "baseImageArn": "${baseImageArn}",
+        "baseImageVersion": "1",
+        "buildRoleArn": "${buildRoleArn}",
+        "description": "every member",
+        "codeArtifact": { "uri": "${codeArtifactUri}" },
+        "logging": { "cloudWatch": { "logGroup": "/m80/conformance", "logStream": "build" } },
+        "egressNetworkConnectors": ["${egressConnector}"],
+        "cpuConfigurations": [{ "architecture": "ARM_64" }],
+        "resources": [{ "minimumMemoryInMiB": 1024 }],
+        "additionalOsCapabilities": ["ALL"],
+        "hooks": {
+          "port": 9000,
+          "microvmHooks": { "run": "ENABLED", "runTimeoutInSeconds": 30, "suspend": "ENABLED", "suspendTimeoutInSeconds": 5 },
+          "microvmImageHooks": { "ready": "ENABLED", "readyTimeoutInSeconds": 600, "validate": "DISABLED" }
+        },
+        "environmentVariables": { "MODE": "conformance" },
+        "kmsKeyIdentifier": "${kmsKey}",
+        "tags": { "suite": "m80-conformance" },
+        "clientToken": "m80-conf-members-1"
+      },
+      "expect": {
+        "status": 201,
+        "bodyMatch": {
+          "name": "m80-conf-members",
+          "baseImageVersion": "1",
+          "description": "every member",
+          "logging": { "cloudWatch": { "logGroup": "/m80/conformance", "logStream": "build" } },
+          "cpuConfigurations": [{ "architecture": "ARM_64" }],
+          "resources": [{ "minimumMemoryInMiB": 1024 }],
+          "additionalOsCapabilities": ["ALL"],
+          "hooks": {
+            "port": 9000,
+            "microvmHooks": { "run": "ENABLED", "runTimeoutInSeconds": 30, "suspend": "ENABLED", "suspendTimeoutInSeconds": 5 },
+            "microvmImageHooks": { "ready": "ENABLED", "readyTimeoutInSeconds": 600, "validate": "DISABLED" }
+          },
+          "environmentVariables": { "MODE": "conformance" },
+          "kmsKeyIdentifier": "alias/m80-conformance",
+          "tags": { "suite": "m80-conformance" }
+        }
+      },
+      "capture": {
+        "imageArn": "imageArn",
+        "imageVersion": "imageVersion"
+      }
+    },
+    {
+      "name": "create-retry-same-token",
+      "operation": "CreateMicrovmImage",
+      "method": "POST",
+      "path": "/2025-09-09/microvm-images",
+      "body": {
+        "name": "m80-conf-members",
+        "baseImageArn": "${baseImageArn}",
+        "buildRoleArn": "${buildRoleArn}",
+        "codeArtifact": { "uri": "${codeArtifactUri}" },
+        "clientToken": "m80-conf-members-1"
+      },
+      "expect": {
+        "status": 201,
+        "bodyMatch": { "name": "m80-conf-members", "imageVersion": "1.0" }
+      }
+    },
+    {
+      "name": "version-until-built",
+      "operation": "GetMicrovmImageVersion",
+      "method": "GET",
+      "path": "/2025-09-09/microvm-images/${imageArn}/versions/${imageVersion}",
+      "expect": {
+        "status": 200,
+        "bodyMatch": {
+          "baseImageVersion": "1",
+          "description": "every member",
+          "logging": { "cloudWatch": { "logGroup": "/m80/conformance", "logStream": "build" } },
+          "cpuConfigurations": [{ "architecture": "ARM_64" }],
+          "resources": [{ "minimumMemoryInMiB": 1024 }],
+          "additionalOsCapabilities": ["ALL"],
+          "hooks": {
+            "port": 9000,
+            "microvmHooks": { "run": "ENABLED", "runTimeoutInSeconds": 30, "suspend": "ENABLED", "suspendTimeoutInSeconds": 5 },
+            "microvmImageHooks": { "ready": "ENABLED", "readyTimeoutInSeconds": 600, "validate": "DISABLED" }
+          },
+          "environmentVariables": { "MODE": "conformance" },
+          "kmsKeyIdentifier": "alias/m80-conformance"
+        }
+      },
+      "until": {
+        "path": "state",
+        "equals": "SUCCESSFUL",
+        "timeoutSec": 2700,
+        "intervalSec": 10
+      }
+    },
+    {
+      "name": "list-versions",
+      "operation": "ListMicrovmImageVersions",
+      "method": "GET",
+      "path": "/2025-09-09/microvm-images/${imageArn}/versions",
+      "expect": {
+        "status": 200,
+        "bodyMatch": {
+          "items": [{
+            "environmentVariables": { "MODE": "conformance" },
+            "kmsKeyIdentifier": "alias/m80-conformance",
+            "additionalOsCapabilities": ["ALL"]
+          }]
+        }
+      }
+    },
+    {
+      "name": "get-image-tags",
+      "operation": "GetMicrovmImage",
+      "method": "GET",
+      "path": "/2025-09-09/microvm-images/${imageArn}",
+      "expect": {
+        "status": 200,
+        "bodyMatch": { "tags": { "suite": "m80-conformance" } }
+      },
+      "until": {
+        "path": "state",
+        "equals": "CREATED",
+        "timeoutSec": 300,
+        "intervalSec": 5
+      }
+    },
+    {
+      "name": "delete-image",
+      "operation": "DeleteMicrovmImage",
+      "method": "DELETE",
+      "path": "/2025-09-09/microvm-images/${imageArn}",
+      "expect": {
+        "status": 200
+      }
+    }
+  ]
+}

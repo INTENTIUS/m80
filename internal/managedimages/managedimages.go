@@ -70,6 +70,29 @@ func Has(region, imageArn string) bool {
 	return false
 }
 
+// ResolveVersion names the catalog version of a base image a build uses.
+// requested is the request's baseImageVersion: "N" or "N.0" names version
+// N, and empty names the newest AVAILABLE version, which the developer
+// guide says applies by default. ok is false when the image or the version
+// is not in the catalog.
+func ResolveVersion(region, imageArn, requested string) (string, bool) {
+	for _, img := range catalog {
+		if imageArn != arn(region, img.Name) {
+			continue
+		}
+		want := strings.TrimSuffix(requested, ".0")
+		for _, v := range img.Versions {
+			if requested == "" && v.Status == "AVAILABLE" {
+				return v.Version, true
+			}
+			if requested != "" && v.Version == want {
+				return v.Version, true
+			}
+		}
+	}
+	return "", false
+}
+
 // Names lists the catalog entries, for error messages that want to say what
 // is on offer.
 func Names() []string {

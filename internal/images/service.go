@@ -101,12 +101,15 @@ func (img *Image) clone() *Image {
 	c := *img
 	c.Tags = copyTags(img.Tags)
 	c.CPUArchitectures = cloneStrings(img.CPUArchitectures)
+	c.Settings = img.Settings.clone()
+	c.updateTokens = nil
 	c.LatestActive = cloneStr(img.LatestActive)
 	c.LatestFailed = cloneStr(img.LatestFailed)
 	c.Versions = make([]*Version, 0, len(img.Versions))
 	for _, v := range img.Versions {
 		vc := *v
 		vc.CPUArchitectures = cloneStrings(v.CPUArchitectures)
+		vc.Settings = v.Settings.clone()
 		vc.Builds = make([]*Build, 0, len(v.Builds))
 		for _, b := range v.Builds {
 			bc := *b
@@ -271,6 +274,9 @@ var (
 func (s *Service) Create(region, name string, spec Spec) (*Image, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if earlier, ok := s.byClientTokenLocked(region, spec.ClientToken); ok {
+		return earlier.clone(), nil
+	}
 	if q := s.SnapshotQuota; q != nil && !q.AllowSnapshotCreate(s.buildsInFlightLocked(region)) {
 		return nil, ErrSnapshotQuota
 	}
@@ -293,7 +299,9 @@ func (s *Service) Create(region, name string, spec Spec) (*Image, error) {
 		BuildRoleArn: spec.BuildRoleArn,
 		CodeURI:      spec.CodeURI,
 		MemoryMiB:    spec.MemoryMiB,
-		Tags:         map[string]string{},
+		Tags:         copyTags(spec.Tags),
+		Settings:     spec.Settings.clone(),
+		ClientToken:  spec.ClientToken,
 	}
 	img.CPUArchitectures = cloneStrings(spec.CPUArchitectures)
 	v := s.mintVersionLocked(img, "1.0", spec)
@@ -317,6 +325,11 @@ func (s *Service) Update(img *Image, spec Spec) (*Image, error) {
 	if img.State == StateDeleting {
 		return nil, ErrImageDeleting
 	}
+	// A retried update answers with the image as it stands and mints
+	// nothing, under image-client-token.
+	if _, seen := img.updateTokens[spec.ClientToken]; seen && spec.ClientToken != "" {
+		return img.clone(), nil
+	}
 	// UNRECORDED: update-snapshot-cap — extrapolate
 	// Whether an update's rebuild counts against the concurrent snapshot
 	// cap was never observed. It is the same build a create starts, so it
@@ -334,9 +347,16 @@ func (s *Service) Update(img *Image, spec Spec) (*Image, error) {
 	img.CodeURI = spec.CodeURI
 	img.MemoryMiB = spec.MemoryMiB
 	img.CPUArchitectures = cloneStrings(spec.CPUArchitectures)
+	img.Settings = spec.Settings.clone()
 
 	v := s.mintVersionLocked(img, nextVersion(img.LatestVersion), spec)
 	img.LatestVersion = v.Version
+	if spec.ClientToken != "" {
+		if img.updateTokens == nil {
+			img.updateTokens = map[string]string{}
+		}
+		img.updateTokens[spec.ClientToken] = v.Version
+	}
 	s.startBuildLocked(img, v, StateUpdated)
 	return img.clone(), nil
 }
@@ -344,6 +364,8 @@ func (s *Service) Update(img *Image, spec Spec) (*Image, error) {
 // Spec is the mutable half of an image, shared by create and update.
 type Spec struct {
 	BaseImageArn string
+	// BaseVersion is the catalog version the build uses.
+	BaseVersion  string
 	BuildRoleArn string
 	CodeURI      string
 	Description  *string
@@ -351,6 +373,34 @@ type Spec struct {
 	// CPUArchitectures is the request's cpuConfigurations, one validated
 	// Architecture per entry. nil means the member was absent.
 	CPUArchitectures []string
+	Settings         Settings
+	// Tags are the create's; an update carries none.
+	Tags        map[string]string
+	ClientToken string
+}
+
+// ByClientToken finds the image an earlier create with this clientToken
+// made, as it stands now.
+func (s *Service) ByClientToken(region, token string) (*Image, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	img, ok := s.byClientTokenLocked(region, token)
+	if !ok {
+		return nil, false
+	}
+	return img.clone(), true
+}
+
+func (s *Service) byClientTokenLocked(region, token string) (*Image, bool) {
+	if token == "" {
+		return nil, false
+	}
+	for _, img := range s.List(region) {
+		if img.ClientToken == token {
+			return img, true
+		}
+	}
+	return nil, false
 }
 
 func (s *Service) mintVersionLocked(img *Image, version string, spec Spec) *Version {
@@ -360,7 +410,7 @@ func (s *Service) mintVersionLocked(img *Image, version string, spec Spec) *Vers
 		State:        BuildPending,
 		Status:       StatusActive,
 		BaseImageArn: spec.BaseImageArn,
-		BaseVersion:  "1.0",
+		BaseVersion:  spec.BaseVersion,
 		BuildRoleArn: spec.BuildRoleArn,
 		CodeURI:      spec.CodeURI,
 		Description:  spec.Description,
@@ -369,6 +419,7 @@ func (s *Service) mintVersionLocked(img *Image, version string, spec Spec) *Vers
 		UpdatedAt:    now,
 
 		CPUArchitectures: cloneStrings(spec.CPUArchitectures),
+		Settings:         spec.Settings.clone(),
 	}
 	// Two builds per version, one per Graviton generation, newest first —
 	// recorded for ARM_64. A single build would look right until a client

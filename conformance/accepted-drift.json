@@ -36,21 +36,6 @@
       ]
     },
     {
-      "issue": 112,
-      "title": "images: stop dropping create/update inputs",
-      "findings": [
-        "ADDED shape Lambda Microvms/CreateMicrovmImageRequest member kmsKeyIdentifier: KmsKeyIdentifier",
-        "ADDED shape Lambda Microvms/CreateMicrovmImageResponse member kmsKeyIdentifier: KmsKeyIdentifier",
-        "ADDED shape Lambda Microvms/EnvironmentVariableValue sensitive: true",
-        "ADDED shape Lambda Microvms/GetMicrovmImageVersionOutput member kmsKeyIdentifier: KmsKeyIdentifier",
-        "ADDED shape Lambda Microvms/MicrovmImageVersionSummary member kmsKeyIdentifier: KmsKeyIdentifier",
-        "ADDED shape Lambda Microvms/UpdateMicrovmImageRequest member kmsKeyIdentifier: KmsKeyIdentifier",
-        "ADDED shape Lambda Microvms/UpdateMicrovmImageResponse member kmsKeyIdentifier: KmsKeyIdentifier",
-        "ADDED shape Lambda Microvms/UpdateMicrovmImageVersionResponse member kmsKeyIdentifier: KmsKeyIdentifier",
-        "CHANGED shape Lambda Microvms/EnvironmentVariableMap max: 50 -> 100"
-      ]
-    },
-    {
       "issue": 113,
       "title": "connectors: allow 16 security groups",
       "findings": [
