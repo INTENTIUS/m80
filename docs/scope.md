@@ -50,6 +50,7 @@ m80 follows the model.
 | `maxIdleDurationSeconds` maximum | 28,800 | none |
 | Failure state name | `CREATION_FAILED` | `CREATE_FAILED` |
 | `terminationMessage` | present | absent |
+| Deactivating an image version | `--state INACTIVE` | the field is `status` |
 
 ## What the operator calls
 
