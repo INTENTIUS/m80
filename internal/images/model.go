@@ -107,6 +107,9 @@ type Version struct {
 	Architecture string
 	Builds       []*Build
 	Settings     Settings
+	// Tags are the create's, stored with the version it made. nil for
+	// versions an update made, and for creates that set none.
+	Tags map[string]string
 }
 
 // Image is the named resource.

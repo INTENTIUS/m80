@@ -10,8 +10,8 @@ package images
 // pointers inside it, and clone copies the slices and maps only so that no
 // caller can write through a snapshot into service state.
 type Settings struct {
-	// BaseImageVersion is the request's, as sent. nil when the request had
-	// none, which the service answers with the recorded "1.0".
+	// BaseImageVersion is the request's, as sent. The handler fills it with
+	// the catalog version the build used when the request had none.
 	BaseImageVersion *string
 	Logging          *Logging
 	// Egress is egressNetworkConnectors as sent. nil when the request had
@@ -78,20 +78,15 @@ type MicrovmImageHooks struct {
 	ValidateTimeout *int    `json:"validateTimeoutInSeconds,omitempty"`
 }
 
-// recordedBaseImageVersion is what the service answered for a create that
-// named no baseImageVersion, recorded on 2026-07-30.
-const recordedBaseImageVersion = "1.0"
-
 // render adds the settings to a create, update or version body.
 //
 // UNRECORDED: image-request-echo — follow-the-model
 // Every recorded image response came from a request that set none of these,
-// so each answered null, the managed egress connector, or "1.0". A member
+// so each answered null or the managed egress connector. A member
 // that was sent comes back as sent, as the model's output shapes carry it.
 // kmsKeyIdentifier is added only when sent: it is newer than every
 // recording, and a recorded body never carried it.
 func (s Settings) render(body map[string]any, region string) {
-	body["baseImageVersion"] = recordedBaseImageVersion
 	if s.BaseImageVersion != nil {
 		body["baseImageVersion"] = *s.BaseImageVersion
 	}

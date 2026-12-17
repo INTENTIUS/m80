@@ -118,6 +118,7 @@ func (img *Image) clone() *Image {
 		vc := *v
 		vc.CPUArchitectures = cloneStrings(v.CPUArchitectures)
 		vc.Settings = v.Settings.clone()
+		vc.Tags = copyTags(v.Tags)
 		vc.Builds = make([]*Build, 0, len(v.Builds))
 		for _, b := range v.Builds {
 			bc := *b
@@ -454,6 +455,7 @@ func (s *Service) mintVersionLocked(img *Image, version string, spec Spec) *Vers
 
 		CPUArchitectures: cloneStrings(spec.CPUArchitectures),
 		Settings:         spec.Settings.clone(),
+		Tags:             copyTags(spec.Tags),
 	}
 	// Two builds per version, one per chipset generation, newest first —
 	// recorded for ARM_64 on Graviton.
