@@ -52,6 +52,7 @@ None is required.
 | `-build-delay` | `1s` | How long one build state transition takes on the injected clock |
 | `-vm-stub-body` | | File whose contents a VM's endpoint returns, instead of m80's default |
 | `-vm-tls-addr` | off | Also serve HTTPS on this address, with a self-signed certificate for `*.lambda-microvm.<region>.on.aws`, so a VM's endpoint answers at `https://<endpoint>/` once the name resolves to m80 |
+| `-vm-upstream` | off | `<image-name>=<host:port>`, repeatable. A VM run from that image has its endpoint traffic, HTTP and WebSocket, proxied there once the token and port checks pass |
 | `-serve-sts` | off | Answer `sts:GetCallerIdentity`, for a consumer whose startup gate calls it. Every other STS action gets 501 |
 | `-enable-injection` | off | Expose the failure-injection levers at `POST /_m80/inject` |
 | `-max-account-memory-mib` | `4096` | Account allocated-memory ceiling across running VMs; `0` to uncap |
@@ -138,6 +139,14 @@ curl -k --connect-to "$EP:443:localhost:8443" "https://$EP/" -H "X-aws-proxy-aut
 For plain `curl -k https://$EP/`, resolve `lambda-microvm.<region>.on.aws` and its subdomains to m80 and forward port 443 to the HTTPS port. The [KubeMicroVM harness](kubemicrovm.md#vm-endpoints-in-the-suite) does this. The HTTPS listener also serves the whole API.
 
 The body is m80's stub, or the file `-vm-stub-body` names; on AWS it is your image's app. An `X-M80-State-Marker` header carries a counter that survives suspend and resume. [API surface](api-surface.md#the-vm-endpoint) lists the recorded status codes.
+
+To put your own app behind the endpoint, map its image to a local address. Port 8080 inside the VM goes to the mapped port; any other port goes to that port on the same host. m80 removes the token and port headers and subprotocols before forwarding. An app that cannot be reached gets a `502`.
+
+```sh
+docker run -d -p 3000:3000 my-app
+m80 -vm-upstream my-app=localhost:3000
+curl "$M80/_m80/vm/$VM/" -H "X-aws-proxy-auth: $TOK"   # answered by my-app
+```
 
 ## Quotas and throttles
 

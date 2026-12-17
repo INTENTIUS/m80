@@ -92,6 +92,10 @@ type Endpoint struct {
 
 	mu   sync.RWMutex
 	body []byte
+	// upstreams and imageOf are set by -vm-upstream; nil leaves every VM on
+	// the stub.
+	upstreams Upstreams
+	imageOf   ImageOf
 }
 
 // NewEndpoint returns the stub. body is the payload a successful request
@@ -307,6 +311,13 @@ func (e *Endpoint) serve(w http.ResponseWriter, r *http.Request, region, id stri
 	marker, admitted := e.vms.Admit(region, id)
 	if !admitted {
 		unavailable(w)
+		return
+	}
+
+	// Only now, with the token, the port and the VM all passed, may a
+	// request reach an upstream the user named for this VM's image.
+	if up, ok := e.upstreamFor(region, id); ok {
+		proxy(w, r, id, up.address(req.port))
 		return
 	}
 
