@@ -20,7 +20,7 @@ stack up. operator health:
 
 That line means the operator passed its startup gate and is talking to m80. Otherwise the script names the log to read.
 
-The stack is k3d, m80, cert-manager, the unmodified operator from GHCR, and a runner container with Robot Framework, `kubectl`, the `microvm` CLI and the AWS CLI. `NS`, `M80_IMAGE`, `CHART_VERSION`, `REGION`, `MAX_ACCOUNT_MEMORY_MIB` and `M80_VM_ENDPOINTS` override the defaults at the top of `uat/up.sh`.
+The stack is k3d, m80, cert-manager, the unmodified operator from GHCR, and a runner container with Robot Framework, `kubectl`, the `microvm` CLI and the AWS CLI. `NS`, `M80_IMAGE`, `CHART_VERSION`, `REGION`, `MAX_ACCOUNT_MEMORY_MIB`, `M80_VM_ENDPOINTS` and `M80_INJECTION` override the defaults at the top of `uat/up.sh`.
 
 ## Try it
 
@@ -86,6 +86,22 @@ Results land in `uat-results/`; `report.html` is the readable one, and `uat/matr
 Some cases call `https://<uuid>.lambda-microvm.<region>.on.aws/` with a token from `microvm token --direct` and expect `"status":"ok"`. That name resolves publicly to AWS. Setting `M80_VM_ENDPOINTS=1` on both scripts keeps the call on m80. `up.sh` then starts m80 with `-vm-tls-addr :8443` on NodePort 30443, and with `-vm-stub-body` pointing at a ConfigMap holding `{"status":"ok"}`. `run.sh` starts a helper container, `m80-uat-endpoints`, on the k3d network; it answers DNS for those names with its own address and passes port 443 through to the NodePort. TLS ends at m80's self-signed certificate, which the suite's curl does not verify.
 
 The variable is off by default because KubeMicroVM's own gate pins an m80 image older than `-vm-tls-addr`, and m80 exits on a flag it does not know. m80's CI turns it on.
+
+## Failure drills
+
+The suite tests the operator against an API that works. The drills test it against one that does not, using plain `MicroVMImage`, `MicroVMNetwork` and `MicroVM` resources in their own namespace.
+
+```sh
+M80_INJECTION=1 ./uat/up.sh     # starts m80 with -enable-injection
+just uat-drills                 # or: just uat-drills break-it
+```
+
+| Drill | Asserts |
+|---|---|
+| `break-it` | A build armed through `/_m80/inject` reaches `MicroVMImage` `FAILED`, an unarmed image still builds, and a failed connector puts its reason code on `MicroVMNetwork` |
+| `quota-refusal` | With `-max-account-memory-mib 4096`, a second 4096 MiB MicroVM is refused, and the operator's or m80's log names `ServiceQuotaExceeded` or the memory ceiling |
+
+`quota-refusal` restarts m80, so it refuses to run while other KubeMicroVM resources exist; run it on a fresh `up.sh`. It restores m80's flags afterwards. These drills came from `kubemicrovm-ops`, where they ran against its tier estates.
 
 ## What the harness sets up, and why
 

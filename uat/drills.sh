@@ -47,7 +47,11 @@ cleanup() {
     [ -n "${PF_PID}" ] && kill "${PF_PID}" >/dev/null 2>&1
     # A drill that stopped between lowering the ceiling and restoring it
     # must not leave m80 capped.
-    if [ -n "${ORIG_ARGS}" ]; then set_m80_args "${ORIG_ARGS}" >/dev/null 2>&1; fi
+    # Its resources go first: a restart would leave the operator holding
+    # names m80 no longer knows.
+    if [ -n "${ORIG_ARGS}" ]; then
+        k -n "${DRILL_NS}" delete microvm,microvmimage --all --timeout=60s >/dev/null 2>&1
+        set_m80_args "${ORIG_ARGS}" >/dev/null 2>&1; fi
 }
 trap cleanup EXIT
 
@@ -159,7 +163,8 @@ break_it() {
     image drill-build-ok 2048
     wait_for "an unarmed image" CREATED microvmimage drill-build-ok -o jsonpath='{.status.imageState}'
 
-    # A connector that cannot be created.
+    # A connector that cannot be created. This lever is keyed by the
+    # connector's name, which the operator takes from spec.connectorName.
     echo "  a connector that fails ($REASON_CODE)"
     arm "{\"target\":\"connector\",\"name\":\"drill-net-fail\",\"reasonCode\":\"${REASON_CODE}\"}"
     k -n "${DRILL_NS}" apply -f - >/dev/null <<YAML
@@ -168,6 +173,7 @@ kind: MicroVMNetwork
 metadata: { name: drill-net-fail, namespace: ${DRILL_NS} }
 spec:
   region: ${REGION}
+  connectorName: drill-net-fail
   subnetIds: [subnet-0a1b2c3d4e5f60001, subnet-0a1b2c3d4e5f60002]
   securityGroupIds: [sg-0a1b2c3d4e5f60001]
   operatorRoleArn: arn:aws:iam::000000000000:role/drill
@@ -216,6 +222,8 @@ spec:
   region: ${REGION}
   imageRef: drill-quota-image
   desiredState: Running
+  maxIdleDurationSeconds: 900
+  suspendedDurationSeconds: 1800
 YAML
         [ "${n}" = 1 ] && wait_for "the first MicroVM, which fits" Running microvm drill-quota-vm-1 -o jsonpath='{.status.state}'
     done

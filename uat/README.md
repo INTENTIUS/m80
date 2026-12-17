@@ -8,11 +8,14 @@ KUBEMICROVM=/path/to/KubeMicroVM just uat-run  # the suite
 just uat-down
 ```
 
+`M80_INJECTION=1 ./uat/up.sh` then `just uat-drills` runs the failure drills instead.
+
 The guide, with the pass matrix, is [docs/kubemicrovm.md](../docs/kubemicrovm.md).
 
 | File | What it is |
 |---|---|
 | `up.sh` | Brings up the cluster and the stack; re-running recreates the cluster |
+| `drills.sh` | Failure drills: arms m80's injection and a lowered memory ceiling, and asserts the operator surfaces each failure. `just uat-drills`; needs `M80_INJECTION=1 ./uat/up.sh` |
 | `run.sh` | Builds the runner image and runs the suite in it |
 | `Dockerfile` | The runner: Robot Framework, `kubectl`, the `microvm` CLI, the AWS CLI. The CLI is `uat/microvm-linux-<arch>` if present, otherwise downloaded from the release `MICROVM_CLI_VERSION` names (default: the latest) |
 | `matrix.py` | Turns a Robot `output.xml` into the pass matrix table |
