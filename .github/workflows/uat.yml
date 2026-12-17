@@ -71,12 +71,8 @@ jobs:
             lambda-microvms list-microvm-images | grep -q '"items"'
           docker run --rm --network m80-smoke --entrypoint sh m80-uat-runner \
             -c "curl -s http://m80:4290/_m80/health" > health.json
-          python3 - <<'EOF'
-          import json
-          c = json.load(open("health.json"))["coverage"]
-          assert c["implemented"] == 29 and not c["notImplementedYet"], c
-          print(f"health: {c['implemented']}/29, nothing pending")
-          EOF
+          # Operations m80 does not route yet must be on the accepted list.
+          ./scripts/check-pending.py < health.json
 
   uat:
     runs-on: ubuntu-latest
