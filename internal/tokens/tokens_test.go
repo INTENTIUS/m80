@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -30,13 +31,31 @@ type stubVMs struct {
 	// ingress is the managed connector kinds the VM runs with; nil is the
 	// HTTP_INGRESS default.
 	ingress []string
+
+	// mu guards state and left once a proxied connection is open, when the
+	// test goroutine and the server's both reach them.
+	mu sync.Mutex
+	// left is the channel Admit hands out for the current RUNNING period.
+	left chan struct{}
+}
+
+// leave moves the VM out of RUNNING as vms does: the state changes and
+// every connection admitted in the RUNNING period is told.
+func (s *stubVMs) leave(state string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.state = state
+	if s.left != nil {
+		close(s.left)
+		s.left = nil
+	}
 }
 
 func (s *stubVMs) HasIngress(reg, id, kind string) bool {
 	if s.missing || reg != region || id != vmID {
 		return false
 	}
-	if s.ingress == nil {
+	if len(s.ingress) == 0 {
 		return kind == "HTTP_INGRESS"
 	}
 	for _, k := range s.ingress {
@@ -72,23 +91,28 @@ func (s *stubVMs) Status(reg, id string) (string, bool, bool) {
 	return s.state, s.autoResume, true
 }
 
-func (s *stubVMs) Admit(reg, id string) (uint64, bool) {
+func (s *stubVMs) Admit(reg, id string) (uint64, <-chan struct{}, bool) {
 	if s.missing || reg != region || id != vmID {
-		return 0, false
+		return 0, nil, false
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	switch s.state {
 	case "RUNNING":
 	case "SUSPENDED":
 		if !s.autoResume {
-			return 0, false
+			return 0, nil, false
 		}
 		s.woken++
 		s.state = "RUNNING"
 	default:
-		return 0, false
+		return 0, nil, false
 	}
 	s.marker++
-	return s.marker, true
+	if s.left == nil {
+		s.left = make(chan struct{})
+	}
+	return s.marker, s.left, true
 }
 
 type harness struct {

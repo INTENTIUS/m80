@@ -103,6 +103,12 @@ type VM struct {
 	// tags member, so it never reaches the wire.
 	Tags map[string]string
 
+	// leftRunning is closed when the VM leaves its current RUNNING period,
+	// so the endpoint can end a proxied connection, a WebSocket included,
+	// that the VM can no longer serve. Made on demand by Admit; nil when no
+	// one is waiting.
+	leftRunning chan struct{}
+
 	// stateSeq is bumped on every state change. A timer captures it when
 	// armed and does nothing if it no longer matches, which is how a stale
 	// idle or suspend-cap timer from an earlier RUNNING or SUSPENDED period
@@ -379,10 +385,14 @@ var ErrTerminated = errors.New("microvm is terminated")
 // unavailable. Reading the state and then waking or recording in separate
 // calls let a suspend or terminate land in between, recording traffic on a
 // VM that was no longer serving it.
-func (s *Service) Admit(region, id string) (marker uint64, ok bool) {
+//
+// left is closed when the VM leaves the RUNNING period that admitted the
+// traffic, by suspend, terminate or anything else. It is taken under the
+// same lock as the decision, so no change of state can slip between them.
+func (s *Service) Admit(region, id string) (marker uint64, left <-chan struct{}, ok bool) {
 	vm, found := s.Get(region, id)
 	if !found {
-		return 0, false
+		return 0, nil, false
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -390,15 +400,18 @@ func (s *Service) Admit(region, id string) (marker uint64, ok bool) {
 	case StateRunning:
 	case StateSuspended:
 		if vm.IdlePolicy == nil || !vm.IdlePolicy.AutoResumeEnabled {
-			return 0, false
+			return 0, nil, false
 		}
 		s.enterRunningLocked(vm)
 	default:
-		return 0, false
+		return 0, nil, false
 	}
 	vm.LastActivity = s.clock.Now()
 	vm.Marker++
-	return vm.Marker, true
+	if vm.leftRunning == nil {
+		vm.leftRunning = make(chan struct{})
+	}
+	return vm.Marker, vm.leftRunning, true
 }
 
 // Touch records endpoint traffic: it bumps the state marker and resets the
@@ -562,6 +575,10 @@ func (s *Service) HasRunningVMsOn(region, imageArn, version string) bool {
 }
 
 func (s *Service) setStateLocked(vm *VM, state string) {
+	if vm.State == StateRunning && state != StateRunning && vm.leftRunning != nil {
+		close(vm.leftRunning)
+		vm.leftRunning = nil
+	}
 	vm.State = state
 	vm.stateSeq++
 }

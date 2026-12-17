@@ -49,7 +49,7 @@ func main() {
 	// Off by default: with no mapping the endpoint answers with its stub.
 	upstreams := tokens.Upstreams{}
 	flag.Var(upstreams, "vm-upstream",
-		"<image-name>=<host:port>: proxy the endpoint of VMs run from that image there once the token and port checks pass; port 8080 maps to the given port, any other port to itself; repeatable")
+		"<image-name>[:<port>]=<host:port>: proxy that port of the endpoint of VMs run from that image there once the token and port checks pass; the port defaults to 8080, and an unmapped port gets 502; repeatable")
 	// The service hands out https:// endpoints. Off by default: it is only
 	// useful once something resolves the endpoint hostnames to this process,
 	// which the UAT harness arranges and a plain `docker run` does not.
