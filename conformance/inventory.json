@@ -14,6 +14,7 @@
       "responseCode": 200,
       "errors": [
         "AccessDeniedException",
+        "ConflictException",
         "InternalServerException",
         "ResourceNotFoundException",
         "ThrottlingException",
@@ -44,6 +45,7 @@
       "responseCode": 200,
       "errors": [
         "AccessDeniedException",
+        "ConflictException",
         "InternalServerException",
         "ResourceNotFoundException",
         "ThrottlingException",
@@ -255,6 +257,7 @@
       "errors": [
         "AccessDeniedException",
         "ConflictException",
+        "InsufficientCapacityException",
         "InternalServerException",
         "ResourceNotFoundException",
         "ServiceQuotaExceededException",
@@ -1992,6 +1995,7 @@
           "resourceId": "String",
           "resourceType": "String"
         },
+        "retryable": "retryable",
         "httpStatus": 409
       },
       "CpuConfiguration": {

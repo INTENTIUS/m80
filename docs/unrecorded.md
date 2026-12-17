@@ -51,6 +51,8 @@ Each row matches a `UNRECORDED: <id> — <disposition>` marker in the source, an
 | `list-bad-marker` | A bad `Marker` on `ListNetworkConnectors` | follow-the-model | `InvalidParameterValueException`, the error that operation's model lists; its `MaxItems` and `State` failures stay `ValidationException`, as the connector constraints are recorded |
 | `list-name-filter` | `nameFilter` on `ListMicrovmImages` | follow-the-model | The model says images whose name contains the string. m80 matches the substring case-sensitively; case was never recorded |
 | `list-vm-image-filter` | `imageIdentifier` and `imageVersion` on `ListMicrovms` | follow-the-model | VMs of that image (ARN or bare name) and exact version. An image that does not exist gives an empty list, not the not-found the model lists |
+| `injected-error-bodies` | `InsufficientCapacityException` on `RunMicrovm` and `ConflictException` on a token operation, armed through `/_m80/inject` | extrapolate | The model's status (500, 409) and members. The wording is m80's, and `ConflictException` names the VM as `resourceId` with type `MicroVM`. Without injection m80 never raises either: no source says what makes AWS do it |
+| `throttle-aws-defaults` | The per-operation rates behind `-throttle-aws-defaults` | extrapolate | `RunMicrovm` 5, `ResumeMicrovm` 5, `SuspendMicrovm` 2, `TerminateMicrovm` 10, `GetMicrovm` 100, `CreateMicrovmAuthToken` 50, `CreateMicrovmShellAuthToken` 5 requests a second. They come from a third-party summary of the quotas page, not AWS, and are off unless asked for |
 
 ## Using this list
 

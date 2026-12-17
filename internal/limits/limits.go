@@ -19,6 +19,7 @@
 package limits
 
 import (
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -67,6 +68,10 @@ type Config struct {
 	RequestsPerInterval int
 	IntervalSeconds     int
 
+	// OperationRates limits single operations, in requests per interval, on
+	// top of the global limit. Nil limits none.
+	OperationRates map[string]int
+
 	// Reason rides TooManyRequestsException.Reason on the operations whose
 	// model carries it. Empty means the member is omitted.
 	Reason string
@@ -101,6 +106,55 @@ type Service struct {
 	// able to say so and count, not solve for a refill rate.
 	windowStart int64
 	windowCount int
+	opWindow    map[string]*opCount
+}
+
+type opCount struct {
+	bucket int64
+	n      int
+}
+
+// AWSDefaultRates are the default per-operation rates, in requests per
+// second. They come from a third-party summary of the service quotas page and
+// were never observed live, so they are available behind
+// -throttle-aws-defaults and off by default.
+var AWSDefaultRates = map[string]int{
+	// UNRECORDED: throttle-aws-defaults — extrapolate
+	"RunMicrovm":                  5,
+	"ResumeMicrovm":               5,
+	"SuspendMicrovm":              2,
+	"TerminateMicrovm":            10,
+	"GetMicrovm":                  100,
+	"CreateMicrovmAuthToken":      50,
+	"CreateMicrovmShellAuthToken": 5,
+}
+
+// ParseOperationRates reads "Operation=N,Operation=N" over the AWS defaults
+// when withDefaults is set. Operations are not validated against the route
+// table here; an unknown name simply never matches.
+func ParseOperationRates(spec string, withDefaults bool) (map[string]int, error) {
+	out := map[string]int{}
+	if withDefaults {
+		for k, v := range AWSDefaultRates {
+			out[k] = v
+		}
+	}
+	for _, part := range strings.Split(spec, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		name, num, ok := strings.Cut(part, "=")
+		n, err := strconv.Atoi(strings.TrimSpace(num))
+		if !ok || strings.TrimSpace(name) == "" || err != nil || n < 0 {
+			return nil, fmt.Errorf("%q is not Operation=N", part)
+		}
+		out[strings.TrimSpace(name)] = n
+	}
+	if len(out) == 0 {
+		return nil, nil
+	}
+	return out, nil
 }
 
 func NewService(c clock.Clock, cfg Config) *Service {
@@ -114,6 +168,7 @@ func (s *Service) SetConfig(cfg Config) {
 	defer s.mu.Unlock()
 	s.cfg = cfg
 	s.windowCount = 0
+	s.opWindow = nil
 }
 
 func (s *Service) Config() Config {
@@ -142,10 +197,38 @@ func (s *Service) allow() bool {
 	return s.windowCount <= s.cfg.RequestsPerInterval
 }
 
+// allowOperation reports whether the request fits that operation's own
+// window. An operation with no rate, or a rate of zero, is not limited.
+func (s *Service) allowOperation(operation string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rate := s.cfg.OperationRates[operation]
+	if rate <= 0 {
+		return true
+	}
+	interval := int64(s.cfg.IntervalSeconds)
+	if interval <= 0 {
+		interval = 1
+	}
+	if s.opWindow == nil {
+		s.opWindow = map[string]*opCount{}
+	}
+	c := s.opWindow[operation]
+	if c == nil {
+		c = &opCount{}
+		s.opWindow[operation] = c
+	}
+	if bucket := s.clock.Now().Unix() / interval; bucket != c.bucket {
+		c.bucket, c.n = bucket, 0
+	}
+	c.n++
+	return c.n <= rate
+}
+
 // Gate is the hook api.Server consults before every operation handler. It
 // reports whether it answered the request itself.
 func (s *Service) Gate(operation string, w http.ResponseWriter, r *http.Request) bool {
-	if s.allow() {
+	if s.allow() && s.allowOperation(operation) {
 		return false
 	}
 	s.writeThrottle(w, r)

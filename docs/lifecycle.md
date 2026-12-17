@@ -64,6 +64,6 @@ Any client can cause drift with `SuspendMicrovm` or `TerminateMicrovm`. AWS will
 
 Go tests call them directly. Over HTTP, `POST /_m80/inject` arms them when m80 runs with `-enable-injection`; [using it](using-it.md#making-things-fail-on-purpose) has the calls.
 
-- A lever is keyed by name, because it is armed before the resource exists and has an ARN.
+- The build and connector levers are keyed by name, because they are armed before the resource exists and has an ARN. The capacity and token-conflict errors are keyed by operation.
 - The response carries `"injected": true`. m80 never sets it on a state it reached by its own rules, so a test can tell the two apart.
 - Without the flag the route answers 404 with a message naming the flag. The flag is required because nothing under `/_m80/` is signed, the same reason `-serve-sts` is off by default.

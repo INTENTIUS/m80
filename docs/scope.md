@@ -27,6 +27,30 @@ The Lambda MicroVMs control plane, and the data-plane edges a client can observe
 | Real S3 | The image source reference is recorded, not fetched |
 | Billing | Not wire behaviour |
 
+## Out of scope
+
+The model watch lists these as accepted differences (`conformance/accepted-drift.json`, under #119), so they stay visible.
+
+| Not emulated | Why |
+|--------------|-----|
+| Lambda Core's 16 runtime operations (`CreateRuntime` through `UpdateRuntimeVersion`, including the alias and version calls) | No MicroVM consumer calls them; m80's Lambda Core surface is the network connectors |
+| The `WebFunction` compute resource type | Belongs to the runtime operations above |
+| `AccessDeniedException`, `InternalServerException`, `ThrottlingException` and `ValidationException` on `ListTags`, `TagResource` and `UntagResource` | The model lists them. Nothing makes m80 raise the first two, and the tag calls' own validation answers as recorded. Throttles come from [`-throttle-operations`](using-it.md#flags) only on the MicroVM operations |
+| HTTP 429 from a VM's endpoint | The endpoint has no rate to exceed; the guide's 429 is a client back-off hint |
+| Region checks | Any Region is accepted and keeps its own state |
+| Base image states `EXPIRING` and `EXPIRED` | In the docs, not the model |
+
+### Where the docs and the model disagree
+
+m80 follows the model.
+
+| Subject | Docs | Model |
+|---------|------|-------|
+| Environment variables on an image | 50 | 100 |
+| `maxIdleDurationSeconds` maximum | 28,800 | none |
+| Failure state name | `CREATION_FAILED` | `CREATE_FAILED` |
+| `terminationMessage` | present | absent |
+
 ## What the operator calls
 
 KubeMicroVM uses four AWS SDK clients and no others:

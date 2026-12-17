@@ -11,6 +11,7 @@ import (
 	"github.com/intentius/m80/internal/api"
 	"github.com/intentius/m80/internal/clock"
 	"github.com/intentius/m80/internal/connectors"
+	"github.com/intentius/m80/internal/faults"
 	"github.com/intentius/m80/internal/images"
 	"github.com/intentius/m80/internal/store"
 )
@@ -138,5 +139,40 @@ func TestUnregisteredMeansTheRouteIsAbsent(t *testing.T) {
 	rec := post(t, srv, `{"target":"build","name":"img"}`)
 	if rec.Code == http.StatusOK {
 		t.Fatalf("an unregistered inject route answered 200")
+	}
+}
+
+func TestArmsCapacityAndTokenConflict(t *testing.T) {
+	st := store.New()
+	clk := clock.Real{}
+	srv := api.NewServer(clk, st, "test")
+	fs := faults.New()
+	Register(srv, &Service{
+		Images:     images.NewService(clk, st, time.Millisecond),
+		Connectors: connectors.NewService(clk, st, time.Millisecond),
+		Faults:     fs,
+	})
+	for _, body := range []string{
+		`{"target":"capacity"}`,
+		`{"target":"token-conflict","operation":"CreateMicrovmShellAuthToken","count":2}`,
+	} {
+		rec := post(t, srv, body)
+		if rec.Code != http.StatusOK || decode(t, rec)["injected"] != true {
+			t.Fatalf("%s: %d %s", body, rec.Code, rec.Body.String())
+		}
+	}
+	for _, body := range []string{
+		`{"target":"capacity","operation":"GetMicrovm"}`,
+		`{"target":"token-conflict","operation":"RunMicrovm"}`,
+		`{"target":"capacity","count":-1}`,
+	} {
+		if rec := post(t, srv, body); rec.Code != http.StatusBadRequest {
+			t.Errorf("%s: %d, want 400", body, rec.Code)
+		}
+	}
+	// The armed faults reach the gate.
+	rec := httptest.NewRecorder()
+	if !fs.Gate(faults.OpRun, rec, httptest.NewRequest("POST", "/", nil)) || rec.Code != 500 {
+		t.Errorf("capacity not armed: %d", rec.Code)
 	}
 }

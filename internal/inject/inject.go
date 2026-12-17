@@ -23,6 +23,7 @@ import (
 
 	"github.com/intentius/m80/internal/api"
 	"github.com/intentius/m80/internal/connectors"
+	"github.com/intentius/m80/internal/faults"
 	"github.com/intentius/m80/internal/images"
 )
 
@@ -33,12 +34,19 @@ const Path = "/_m80/inject"
 const (
 	TargetBuild     = "build"
 	TargetConnector = "connector"
+	// TargetCapacity arms InsufficientCapacityException on RunMicrovm.
+	TargetCapacity = "capacity"
+	// TargetTokenConflict arms ConflictException on a token operation.
+	TargetTokenConflict = "token-conflict"
 )
 
 // Service arms the levers on behalf of an HTTP caller.
 type Service struct {
 	Images     *images.Service
 	Connectors *connectors.Service
+	// Faults holds the armed service errors. Nil leaves capacity and
+	// token-conflict refused.
+	Faults *faults.Set
 }
 
 type request struct {
@@ -52,6 +60,11 @@ type request struct {
 	Name string `json:"name"`
 	// Connector only. One of connectors.ReasonCodes.
 	ReasonCode string `json:"reasonCode"`
+	// Capacity and token-conflict only. Operation picks the token operation
+	// (default CreateMicrovmAuthToken); Count is how many requests fail
+	// (default 1). The faults are not keyed by name.
+	Operation string `json:"operation"`
+	Count     int    `json:"count"`
 }
 
 type response struct {
@@ -88,6 +101,10 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request) {
 	var req request
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "body is not JSON: "+err.Error())
+		return
+	}
+	if req.Target == TargetCapacity || req.Target == TargetTokenConflict {
+		s.armFault(w, req)
 		return
 	}
 	if strings.TrimSpace(req.Name) == "" {
@@ -129,8 +146,56 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request) {
 
 	default:
 		writeError(w, http.StatusBadRequest, fmt.Sprintf(
-			"target %q is not one of: %s, %s", req.Target, TargetBuild, TargetConnector))
+			"target %q is not one of: %s, %s, %s, %s", req.Target,
+			TargetBuild, TargetConnector, TargetCapacity, TargetTokenConflict))
 	}
+}
+
+// armFault arms a service error on an operation. Unlike the other levers it
+// is keyed by operation, because it fires on a request that names an existing
+// resource rather than on creating one.
+func (s *Service) armFault(w http.ResponseWriter, req request) {
+	if s.Faults == nil {
+		writeError(w, http.StatusNotImplemented, "service errors are not wired in this build")
+		return
+	}
+	op := req.Operation
+	switch req.Target {
+	case TargetCapacity:
+		if op == "" {
+			op = faults.OpRun
+		}
+		if op != faults.OpRun {
+			writeError(w, http.StatusBadRequest, "capacity applies to "+faults.OpRun+" only")
+			return
+		}
+	default:
+		if op == "" {
+			op = faults.OpToken
+		}
+		if op != faults.OpToken && op != faults.OpShellToken {
+			writeError(w, http.StatusBadRequest, fmt.Sprintf("operation must be %s or %s",
+				faults.OpToken, faults.OpShellToken))
+			return
+		}
+	}
+	if req.Count < 0 {
+		writeError(w, http.StatusBadRequest, "count must not be negative")
+		return
+	}
+	count := req.Count
+	if count == 0 {
+		count = 1
+	}
+	s.Faults.Arm(op, count)
+	api.WriteJSON(w, http.StatusOK, map[string]any{
+		"injected":  true,
+		"target":    req.Target,
+		"operation": op,
+		"count":     count,
+		"armed": fmt.Sprintf("the next %d %s request(s) fail with %s",
+			count, op, faults.Kind(op)),
+	})
 }
 
 func sortedReasonCodes() []string {

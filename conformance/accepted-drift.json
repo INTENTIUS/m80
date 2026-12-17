@@ -67,16 +67,6 @@
       ]
     },
     {
-      "issue": 116,
-      "title": "errors: capacity, token ConflictException and per-operation throttles",
-      "findings": [
-        "ADDED op CreateMicrovmAuthToken error ConflictException",
-        "ADDED op CreateMicrovmShellAuthToken error ConflictException",
-        "ADDED op RunMicrovm error InsufficientCapacityException",
-        "ADDED shape Lambda Microvms/ConflictException retryable: retryable"
-      ]
-    },
-    {
       "issue": 119,
       "title": "scope: declare the low-impact drift out of scope",
       "findings": [
