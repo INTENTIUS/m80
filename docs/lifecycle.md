@@ -53,7 +53,7 @@ Recording these at all needed a harness change. A step's `until` block polls to 
 |----------|------|
 | Idle suspend | `maxIdleDurationSeconds` of no endpoint traffic moves `RUNNING` to `SUSPENDING` on the clock |
 | Suspend cap | `suspendedDurationSeconds` in `SUSPENDED` moves the VM to `TERMINATING` |
-| Eight hour cap | Total session life bounded at eight hours regardless of state |
+| Session cap | Total session life bounded at `maximumDurationInSeconds` regardless of state: eight hours when the run does not set it, and at most eight hours when it does |
 | Resume | `SUSPENDED` back to `RUNNING` restores the state marker, a monotonic counter clients can read through the endpoint stub to prove state survived |
 | Terminate | Terminal. Subsequent mutations return `400 ValidationException`, recorded — neither modeled conflict type |
 
