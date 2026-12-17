@@ -2,7 +2,7 @@ name: uat
 
 # KubeMicroVM's own release gate, run per commit (#61).
 #
-# Their gate is the 63-case Robot Framework UAT, which upstream runs by hand
+# Their gate is the Robot Framework UAT (72 cases at v1.0.19), which upstream runs by hand
 # against a live, billed cluster before each release candidate. m80 exists to
 # make most of that suite free, so this workflow runs it the way the docs say
 # a person does: the stack up on k3d with the image built from this commit,

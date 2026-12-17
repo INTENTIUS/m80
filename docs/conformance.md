@@ -16,7 +16,7 @@ HTTP-level, language-agnostic, pointed at an endpoint URL. No SDK in the suite i
 |--------|---------|-----------------|
 | Real AWS | Record fixtures, verify the suite itself. Runs rarely, costs money, needs an account | Recorded 2026-07-29, 07-30 and 08-01 |
 | m80 | The full suite, every operation, every lifecycle path, every error | 101 checks, 0 failures, 29/29 operations |
-| floci module | The CFN-sufficient subset, tagged so the narrower scope is explicit rather than a pile of skips | 26 checks, 0 failures at `-tier load-bearing` |
+| floci module | The CFN-sufficient subset, tagged so the narrower scope is explicit rather than a pile of skips | 26 checks at `-tier load-bearing` |
 
 Cases record whether a behaviour is fixture-backed against the real service or documented-only, and coverage against the 29-operation inventory falls out of every run.
 
@@ -26,6 +26,6 @@ Every pull request runs the suite against a live m80 binary, so a divergence fro
 
 ## The KubeMicroVM layer
 
-Their UAT suite is 63 Robot Framework cases driven through kubectl, written for a live EKS cluster. Pointing the operator's SDK at m80 and running that suite on k3d is the external conformance prize: it tests through a real consumer's eyes, and the layer is theirs rather than ours, which is what makes it credible.
+Their UAT suite is 72 Robot Framework cases at v1.0.19 driven through kubectl, written for a live EKS cluster. Pointing the operator's SDK at m80 and running that suite on k3d is the external conformance prize: it tests through a real consumer's eyes, and the layer is theirs rather than ours, which is what makes it credible.
 
-50 of 63 pass. [Standing up KubeMicroVM](kubemicrovm.md) has the harness, the matrix, and an account of every failure.
+68 of 72 pass against KubeMicroVM v1.0.19; the three that fail need internet access from inside a VM. [Standing up KubeMicroVM](kubemicrovm.md) has the harness, the matrix, and an account of every failure.

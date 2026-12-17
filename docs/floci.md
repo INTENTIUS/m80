@@ -27,7 +27,7 @@ Because the operator never calls them. Measured on 2026-08-02 across every `pom.
 | `lambdamicrovms` | everything the CRs do | 24 operations |
 | `lambdacore` | network connectors | 5 operations |
 | `sts` | the boot connectivity gate | `-serve-sts` shim |
-| `servicequotas` | `QuotaDiscovery`, off by default | not emulated, [#63](https://github.com/INTENTIUS/m80/issues/63) |
+| `servicequotas` | `QuotaDiscovery`, off by default | not emulated, see [scope](scope.md#calls-outside-the-microvms-api) |
 
 There is no `S3Client`, `IamClient`, `Ec2Client` or `CloudFormationClient` anywhere in the repo. Role ARNs, S3 URIs and subnet ids are strings the operator hands to the MicroVMs API. m80 accepts them as opaque and fetches nothing, which is why the harness passes against a bucket nobody created.
 

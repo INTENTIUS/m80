@@ -68,6 +68,7 @@ spec:
   desiredState: Running
   autoResumeEnabled: true
   maxIdleDurationSeconds: 900
+  suspendedDurationSeconds: 1800
 YAML
 
 kubectl get microvm hello-vm -o jsonpath='{.status.state}'      # Running
@@ -120,7 +121,7 @@ Two containers, m80 and the operator, plus cert-manager and k3d's own. m80 is 8 
 
 An earlier version of this harness also ran floci, a full AWS emulator, purely so something would answer the one `sts:GetCallerIdentity` call the operator's startup gate makes. That cost 556 MiB of image and 190 MiB of memory to return a 400-byte XML document, so m80 answers it directly under `-serve-sts`. It is a shim rather than an emulation: every other STS action gets a 501 saying so.
 
-Worth stating because it reads the other way round at first glance: **the MicroVMs module proposed for floci is not involved here and is not needed.** That module is a second implementation of the same API m80 implements, for provisioning `AWS::Lambda::MicrovmImage` through CloudFormation, and the operator never takes the CloudFormation path.
+The MicroVMs module in floci is not involved here either. It is a second implementation of the same API, for provisioning `AWS::Lambda::MicrovmImage` through CloudFormation, and the operator never takes the CloudFormation path.
 
 Nor does this harness need the S3 bucket or the IAM build role to exist. m80 accepts both as opaque strings and fetches nothing, so every case here passes against a bucket that was never created. Validating the provisioning of those prerequisites is a real and separate job, and [docs/floci.md](floci.md) says which layer does it.
 
@@ -134,15 +135,13 @@ Each of these is a difference between this harness and the EKS run the suite was
 
 **No Pod Identity.** Static `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` of `test`/`test` go on the operator instead. m80 reads the region out of the sigv4 credential scope and validates no signature, so the values are irrelevant as long as they exist. `AWS_EC2_METADATA_DISABLED=true` stops the SDK stalling on IMDS that is not there.
 
-**The operator's startup gate calls real STS.** `AwsConnectivityStartup` runs `sts:GetCallerIdentity` at boot with a region and no endpoint override, so `AWS_MICROVM_ENDPOINT` does not reach it. Without a reachable STS the health check reports `awsConnectivity: false` forever, readiness never passes, the webhook service gets no endpoints, and every CR create fails with `no endpoints available`. Pointing `AWS_ENDPOINT_URL_STS` at m80, which answers that one action under `-serve-sts`, fixes it. Filed upstream as [KubeMicroVM#50](https://github.com/codriverlabs/KubeMicroVM/issues/50), where the maintainers have said they intend to add an override; when it lands the shim can go.
+**The operator's startup gate calls STS.** `AwsConnectivityStartup` runs `sts:GetCallerIdentity` at boot, and `AWS_MICROVM_ENDPOINT` does not reach it. The operator now takes an endpoint for that client, so the harness sets `AWS_ENDPOINT_URL_STS` to m80, and m80 answers the one action under `-serve-sts`. Without an answer the health check reports `awsConnectivity: false` forever, readiness never passes, the webhook service gets no endpoints, and every CR create fails with `no endpoints available`.
 
-**The chart only templates the env keys it knows.** `--set app.envs.AWS_ACCESS_KEY_ID=…` is silently dropped, so credentials and the STS override are patched in with `kubectl set env` after install. Filed as [KubeMicroVM#52](https://github.com/codriverlabs/KubeMicroVM/issues/52).
+**Credentials and the STS endpoint are set with `kubectl set env`.** Newer charts take extra variables through `extraEnvs`, but chart 1.0.12, which `up.sh` installs by default, templates only the keys it knows. `kubectl set env` after install works with both.
 
 **cert-manager is a prerequisite** and nothing in the UAT README says so. The operator chart declares `Certificate` and `Issuer` resources, and the install fails outright without the CRDs. Also [#52](https://github.com/codriverlabs/KubeMicroVM/issues/52).
 
 **The namespace label is `lambda.aws.amazon.com/manage-microvms=true`.** Undocumented, and the admission webhook rejects CRs without it.
-
-**A Service named `floci` breaks floci.** Kubernetes injects `FLOCI_PORT=tcp://10.43.x.x:4566` into pods in the namespace, Quarkus maps that onto the `floci.port` config property, and startup fails parsing it as an integer. `enableServiceLinks: false` on that pod.
 
 **The suite runs in a container, not on the host.** The `microvm` CLI is released for `linux/amd64` and `linux/arm64` only, so a macOS host cannot run the CLI-dependent cases at all. The runner container joins k3d's docker network and reaches the API server at its internal address.
 
@@ -157,36 +156,39 @@ Each of these is a difference between this harness and the EKS run the suite was
 ## Pass matrix
 
 <!-- matrix:start -->
-First recorded 2026-08-01 against m80 v0.1.0 and operator 1.0.11; current record 2026-08-06 against operator chart 1.0.12, whose finalizer fix ([KubeMicroVM#51](https://github.com/codriverlabs/KubeMicroVM/issues/51) — a bug this harness found) moved two cases into the passing column. Since #61 landed this is no longer a snapshot: CI runs the whole suite against every commit's build (`.github/workflows/uat.yml`) and holds the run to exactly this matrix in both directions — a new failure fails the build, and a listed failure that starts passing fails it too, until this page and `uat/expected-failures.txt` move with it.
+Recorded 2026-12-16 against KubeMicroVM v1.0.19's suite and operator chart 1.0.19, with this harness's VM endpoints on (`M80_VM_ENDPOINTS=1`) and `EMULATED=true`, as their own gate passes it. CI runs the whole suite against every pull request's build (`.github/workflows/uat.yml`) and holds the run to this matrix in both directions: a new failure fails the build, and a listed failure that starts passing fails it too, until this page and `uat/expected-failures.txt` move with it.
 
-**52 of 63 cases pass.**
+**68 of 72 cases pass.** Three fail and one is skipped.
 
 | | Suite | Passed |
 |---|---|---|
-| ⚠️ | 00 Cluster Setup | 6/7 |
-| ⚠️ | 01 Quick Start | 8/9 |
-| ⚠️ | 02 Rbac | 6/8 |
+| ⚠️ | 00 Cluster Setup | 6/7, 1 skipped |
+| ✅ | 01 Quick Start | 9/9 |
+| ✅ | 02 Rbac | 8/8 |
 | ⚠️ | 03 Networking | 2/5 |
-| ⚠️ | 04 Pod Token Injection | 8/9 |
+| ✅ | 04 Pod Token Injection | 9/9 |
 | ✅ | 05 Replicaset | 6/6 |
 | ✅ | 06 Microvm Class | 6/6 |
-| ⚠️ | 07 Drift Autosuspend | 4/5 |
-| ⚠️ | 08 Memory Sizing | 5/6 |
-| ⚠️ | 99 Final Cleanup | 1/2 |
+| ✅ | 07 Drift Autosuspend | 5/5 |
+| ✅ | 08 Memory Sizing | 6/6 |
+| ✅ | 11 Admission And Failed State | 9/9 |
+| ✅ | 99 Final Cleanup | 2/2 |
 
-### Why the eleven fail
+### Why the three fail
 
 None is m80 answering differently from real AWS.
 
-**Reach the endpoint but not m80 (3).** `NET-02`, `INJ-08`, `AUTO-02`, all `Token authentication failed`. The token is minted by m80 correctly; the suite then curls `https://<uuid>.lambda-microvm.<region>.on.aws/`, that hostname resolves to real AWS, and AWS rejects an m80-issued token. The call never reaches m80. Recording the endpoint against live AWS in [#42](https://github.com/INTENTIUS/m80/issues/42) confirmed this from the other end: `Token authentication failed` is verbatim what AWS returns for a token that does not match the VM the hostname names. Reaching m80 instead needs wildcard DNS *and* TLS, tracked in [#45](https://github.com/INTENTIUS/m80/issues/45).
+**They need the internet from inside a VM (3).** `NET-01`, `NET-02` and `NET-04` ask the VM to fetch a public URL and expect `"status":200` back. m80 runs no guest code, so its endpoint answers the stub `{"status":"ok"}`. KubeMicroVM's own gate excludes these three against m80 for the same reason.
 
-**Lose a race with the operator's resync (5).** `QS-07`, `RBAC-05`, `NET-01`, `NET-04`, `MEM-07`, reporting `Endpoint for <vm> did not resolve within 60s`. Not DNS: the UAT polls the CR field `.status.endpointUrl`, which the operator leaves at `PENDING` until its next reconcile. Measured at 61 to 65 seconds against a 60 second allowance. Raising `-build-delay` tenfold moved it four seconds, so the interval is the operator's, and the race is as tight against real AWS. A case on the losing side of this race sometimes gets far enough to fail as the first group instead — the two groups trade members between runs; their union is stable.
+`Pod Identity Association Exists` is skipped: with `EMULATED=true` the suite knows there is no EKS cluster to ask.
 
-**Want an AWS-side identity decision (2).** `Pod Identity Association Exists` has none on k3d. `RBAC-06` expects `not authorized`; m80 accepts and echoes IAM without evaluating it, which [scope.md](scope.md) refuses on purpose.
+### Cases that pass on some runs
 
-**Inherit the debris (1).** `99 Final Cleanup` counts every resource left behind, and the endpoint-race failures above it abandon theirs — `MicroVMImages still exist` names whichever image `MEM-07` was mid-verifying when its clock ran out. It fails as a consequence, not a cause; it would pass the moment the race group did.
+Five cases are listed as flaky. Either outcome is accepted, and the run reports which happened.
 
-Until chart 1.0.12, a fifth group existed: `QS-08` and `RS-06` (and `99` for this reason rather than debris) hit an operator bug m80's fidelity exposed — a deleted CR whose finalizer never cleared. That is [#51](https://github.com/codriverlabs/KubeMicroVM/issues/51), fixed upstream in v1.0.12, and verifying the fix took one more recording: the operator's new cleanup re-issues the terminate, m80 was answering the retry with an extrapolated 400, and the real service turned out to accept it idempotently ([#83](https://github.com/INTENTIUS/m80/issues/83), recorded 2026-08-06). The emulator was the last thing standing between the fix and the passing column — which is the correct order for an emulator to be wrong in: visibly, and once.
+**The endpoint race.** `QS-07`, `MEM-07` and `RBAC-05` wait up to 60 seconds for the CR's `.status.endpointUrl`. The operator's run call builds its response record with the state and endpoint arguments swapped, so `endpointUrl` reads `PENDING` until the next reconcile, about 60 seconds later. A case wins or loses by a second or two. This happens against real AWS too. `RBAC-06` reuses the pod `RBAC-05` creates, so the two flip together, and `Verify No Resources Remaining` fails when a case that lost the race leaves its resources behind.
+
+**VM endpoints.** `INJ-08`, `AUTO-02` and `QS-07` call `https://<uuid>.lambda-microvm.<region>.on.aws/` from the runner. With `M80_VM_ENDPOINTS=1`, m80 serves VM endpoints over HTTPS with a self-signed wildcard certificate (`-vm-tls-addr`), and a small DNS helper on the k3d network resolves those names to it, so the calls reach m80 rather than AWS.
 
 <!-- matrix:end -->
 
@@ -198,4 +200,4 @@ An m80 fidelity gap means m80 answered in a way real AWS would not. Those become
 
 A UAT assumption about real AWS means the case needs something no emulator can provide, or reaches past the endpoint override. Those are noted here rather than filed, because m80 cannot fix them.
 
-`microvm --direct` is the clearest example of the second kind. The flag exists to bypass the operator and build its own SDK client, and it honours neither `AWS_MICROVM_ENDPOINT` nor `AWS_ENDPOINT_URL`, so it always talks to real AWS. Against real credentials it works; against `test`/`test` it returns `403 The security token included in the request is invalid` with a genuine AWS request id. Any case relying on `--direct` is untestable against any emulator.
+`microvm --direct` builds its own SDK client rather than going through the operator. It honours `AWS_ENDPOINT_URL`, which the runner sets, so it reaches m80 in this harness. Anywhere that variable is unset it talks to real AWS.

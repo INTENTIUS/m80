@@ -174,9 +174,9 @@ The operator supports endpoint override out of the box (#17). All three of its S
 AWS_MICROVM_ENDPOINT=http://m80:4290
 ```
 
-The `microvm` CLI's default token path goes through the operator's sub-resource and needs nothing. Only the CLI's `--direct` debug flag builds its own SDK client without an override.
+The `microvm` CLI's default token path goes through the operator's sub-resource and needs nothing. The CLI's `--direct` debug flag builds its own SDK client, which follows `AWS_ENDPOINT_URL`.
 
-One more flag matters for that path and is easy to miss: the operator's startup gate calls `sts:GetCallerIdentity` before it will report ready, with no endpoint override of its own, so pointing `AWS_ENDPOINT_URL_STS` at an m80 started with `-serve-sts` is what lets it boot at all. It is a shim for that one action, not an STS emulation — everything else under STS answers 501. Filed upstream as [KubeMicroVM#50](https://github.com/codriverlabs/KubeMicroVM/issues/50); when the override lands the shim can go.
+One more flag matters for that path: the operator's startup gate calls `sts:GetCallerIdentity` before it will report ready. Point `AWS_ENDPOINT_URL_STS` on the operator at an m80 started with `-serve-sts`, which answers that one action. It is a shim for that action, not an STS emulation, and everything else under STS answers 501.
 
 [Standing up KubeMicroVM](kubemicrovm.md) is the full walkthrough, from an empty machine to a reconciling operator.
 

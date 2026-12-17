@@ -42,6 +42,6 @@ Then, in whatever order the question arrives in: [scope](scope.md) is what it em
 
 ## Status
 
-Released. All 29 operations answer, `/_m80/health` reports 29/29 with nothing pending, and the conformance suite runs 101 checks against fixtures recorded from live AWS. [KubeMicroVM's own UAT suite](kubemicrovm.md) runs against every commit in CI and passes 52 of its 63 cases, with every failure accounted for. The suite found three bugs in the operator; the sharpest — a finalizer that never cleared — was fixed upstream in v1.0.12 and verified here the day after.
+Released. All 29 operations answer, `/_m80/health` reports 29/29 with nothing pending, and the conformance suite runs 101 checks against fixtures recorded from live AWS. [KubeMicroVM's own UAT suite](kubemicrovm.md) runs against every pull request in CI and passes 68 of its 72 cases at v1.0.19, with every failure accounted for. The suite found three bugs in the operator; the sharpest — a finalizer that never cleared — was fixed upstream in v1.0.12 and verified here the day after.
 
-Nothing else like it exists. Verified 2026-07-29 across moto, LocalStack (archived), fakecloud, ministack, floci upstream and forks, and every public repo that codes against the MicroVM API. The service went GA 2026-06-22.
+[floci](https://github.com/floci-io/floci) also serves the MicroVMs API, as a module of a general AWS emulator, so CloudFormation can provision images and connectors. m80 is the standalone one: a single container for this one service, held to recordings from live AWS. The service went GA 2026-06-22.
