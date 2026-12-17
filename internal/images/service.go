@@ -372,6 +372,7 @@ func buildArchitectures(requested []string) []string {
 	return out
 }
 
+// UNRECORDED: build-pending-visible — follow-the-model
 // startBuildLocked walks PENDING → IN_PROGRESS → SUCCESSFUL, then settles the
 // image into settledState. Each hop is a separate timer so every state is
 // observable to a poller rather than collapsing into one jump.

@@ -24,6 +24,7 @@ The Lambda MicroVMs control plane and the minimal data-plane edges a client can 
 | CloudFormation | Lives in floci where the CFN engine is, see [floci.md](floci.md) |
 | Replica pools, classes, sidecar injection | KubeMicroVM operator constructs, above the service API |
 | IAM evaluation | Roles and ARNs are accepted and echoed, never evaluated |
+| Service Quotas | The operator works without it. See [calls outside the MicroVMs API](#calls-outside-the-microvms-api) |
 | STS beyond one action | `-serve-sts` answers `GetCallerIdentity` and refuses the rest. Anything needing `AssumeRole` wants a real AWS emulator |
 | Real S3 | The image source reference is recorded, not fetched |
 | Billing | Suspended-costs-nothing is a pricing fact, not wire behavior |
@@ -34,9 +35,22 @@ KubeMicroVM depends on four AWS SDK clients and no others: `lambdamicrovms`, `la
 
 The work those strings cause — the service assuming the role, fetching the object, building the image, EC2 creating ENIs — happens inside AWS and is unreachable by any emulator. See [division of labor with floci](floci.md).
 
+## Calls outside the MicroVMs API
+
+m80 answers a call to another AWS service only when all four of these hold:
+
+1. **A consumer cannot proceed without it.** KubeMicroVM's operator calls `sts:GetCallerIdentity` before it reports ready, so without an answer nothing else runs.
+2. **The answer is constant and knowable.** `GetCallerIdentity` returns m80's own account. A call whose answer needs state, evaluation or a decision does not qualify.
+3. **It is one action, and the rest of that service is refused.** Every other action on the protocol answers 501, saying m80 does not emulate that service.
+4. **It is listed on this page**, both in what m80 emulates and in what it refuses.
+
+A call that fails any of these belongs to a general AWS emulator, reached through `AWS_ENDPOINT_URL`, as the [KubeMicroVM harness](kubemicrovm.md) does for every other service.
+
+Under this rule, `servicequotas:GetServiceQuota` is not served. The operator's quota discovery is off by default and falls back to configured values when the call fails, and the six quotas it reads are configuration rather than a constant fact about the account.
+
 ## When neither a recording nor the model decides
 
-Some requests reach neither: the model permits them and nothing was ever recorded doing them. m80 has a stated rule for those, and a list of the seventeen places it has had to use it — see [when m80 has not seen it](unrecorded.md). The short version is that m80 will omit, reuse or refuse before it invents, because a wrong invented value is the one kind of answer a consumer cannot recover from.
+Some requests reach neither: the model permits them and nothing was ever recorded doing them. m80 has a stated rule for those, and a list of the eighteen places it has had to use it — see [when m80 has not seen it](unrecorded.md). The short version is that m80 will omit, reuse or refuse before it invents, because a wrong invented value is the one kind of answer a consumer cannot recover from.
 
 ## Fidelity anchors
 
