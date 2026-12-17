@@ -129,6 +129,11 @@ uat-up:
 uat-run:
     ./uat/run.sh
 
+# Failure drills against the operator. Needs the stack up with
+# M80_INJECTION=1 ./uat/up.sh. Pass break-it or quota-refusal for one.
+uat-drills *drills:
+    ./uat/drills.sh {{drills}}
+
 # Tear the cluster down.
 uat-down:
     k3d cluster delete m80-uat
