@@ -52,7 +52,7 @@ None is required.
 | `-build-delay` | `1s` | How long one build state transition takes on the injected clock |
 | `-vm-stub-body` | | File whose contents a VM's endpoint returns, instead of m80's default |
 | `-vm-tls-addr` | off | Also serve HTTPS on this address, with a self-signed certificate for `*.lambda-microvm.<region>.on.aws`, so a VM's endpoint answers at `https://<endpoint>/` once the name resolves to m80 |
-| `-vm-upstream` | off | `<image-name>=<host:port>`, repeatable. A VM run from that image has its endpoint traffic, HTTP and WebSocket, proxied there once the token and port checks pass |
+| `-vm-upstream` | off | `<image-name>[:<port>]=<host:port>`, repeatable. A VM run from that image has its endpoint traffic for that port, 8080 if none is given, proxied there once the token and port checks pass |
 | `-serve-sts` | off | Answer `sts:GetCallerIdentity`, for a consumer whose startup gate calls it. Every other STS action gets 501 |
 | `-enable-injection` | off | Expose the failure-injection levers at `POST /_m80/inject` |
 | `-max-account-memory-mib` | `4096` | Account allocated-memory ceiling across running VMs; `0` to uncap |
@@ -158,7 +158,7 @@ For plain `curl -k https://$EP/`, resolve `lambda-microvm.<region>.on.aws` and i
 
 The body is m80's stub, or the file `-vm-stub-body` names; on AWS it is your image's app. An `X-M80-State-Marker` header carries a counter that survives suspend and resume. [API surface](api-surface.md#the-vm-endpoint) lists the recorded status codes.
 
-To put your own app behind the endpoint, map its image to a local address. Port 8080 inside the VM goes to the mapped port; any other port goes to that port on the same host. m80 removes the token and port headers and subprotocols before forwarding. An app that cannot be reached gets a `502`.
+To put your own app behind the endpoint, map its image to a local address. `my-app=localhost:3000` maps port 8080 inside the VM, and `my-app:9000=localhost:9000` maps port 9000. A port with no mapping gets a `502`. When the VM leaves `RUNNING` or the token expires, open connections close, WebSockets too. m80 removes the token and port headers and subprotocols before forwarding. An app that cannot be reached gets a `502`.
 
 ```sh
 docker run -d -p 3000:3000 my-app

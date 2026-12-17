@@ -31,16 +31,53 @@ func TestSuspendAndResumeRefuseATerminatedVMThemselves(t *testing.T) {
 	}
 }
 
+// The channel Admit hands back closes when the VM leaves RUNNING, by suspend
+// or by terminate, so a proxied connection can end with it (#120).
+func TestAdmitLeftClosesWhenTheVMLeavesRunning(t *testing.T) {
+	h := newHarness(t, stubImages{runnable: true})
+	closed := func(c <-chan struct{}) bool {
+		select {
+		case <-c:
+			return true
+		default:
+			return false
+		}
+	}
+
+	id := h.runIdle(t, 900, 1800)
+	_, left, ok := h.svc.Admit(region, id)
+	if !ok {
+		t.Fatal("Admit refused a RUNNING VM")
+	}
+	if _, again, _ := h.svc.Admit(region, id); again != left {
+		t.Error("two admits in one RUNNING period got different channels")
+	}
+	if closed(left) {
+		t.Fatal("closed while the VM is RUNNING")
+	}
+	h.do("POST", "/2025-09-09/microvms/"+id+"/suspend", nil)
+	if !closed(left) {
+		t.Error("still open after suspend")
+	}
+
+	other := h.runIdle(t, 900, 1800)
+	_, left, _ = h.svc.Admit(region, other)
+	h.svc.Terminate(h.vm(t, other))
+	if !closed(left) {
+		t.Error("still open after terminate")
+	}
+}
+
 // Admit is the endpoint's decision and record in one step.
 func TestAdmit(t *testing.T) {
 	h := newHarness(t, stubImages{runnable: true})
 	id := h.runIdle(t, 900, 1800)
-	if m, ok := h.svc.Admit(region, id); !ok || m != 1 {
+	if m, _, ok := h.svc.Admit(region, id); !ok || m != 1 {
 		t.Fatalf("Admit on RUNNING = %d %v, want 1 true", m, ok)
 	}
 	h.do("POST", "/2025-09-09/microvms/"+id+"/suspend", nil)
 	h.clk.Advance(hop)
-	if _, ok := h.svc.Admit(region, id); ok {
+	if _, _, ok := h.svc.Admit(region, id); ok {
 		t.Error("Admit woke a VM whose policy does not enable auto-resume")
 	}
 	if got := h.state(t, id); got != StateSuspended {
@@ -53,7 +90,7 @@ func TestAdmit(t *testing.T) {
 	h.clk.Advance(hop)
 	h.do("POST", "/2025-09-09/microvms/"+woken+"/suspend", nil)
 	h.clk.Advance(hop)
-	if _, ok := h.svc.Admit(region, woken); !ok {
+	if _, _, ok := h.svc.Admit(region, woken); !ok {
 		t.Fatal("Admit refused a SUSPENDED VM with auto-resume")
 	}
 	if got := h.state(t, woken); got != StateRunning {
@@ -61,10 +98,10 @@ func TestAdmit(t *testing.T) {
 	}
 
 	h.svc.Terminate(h.vm(t, woken))
-	if _, ok := h.svc.Admit(region, woken); ok {
+	if _, _, ok := h.svc.Admit(region, woken); ok {
 		t.Error("Admit took traffic for a TERMINATING VM")
 	}
-	if _, ok := h.svc.Admit(region, "microvm-nope"); ok {
+	if _, _, ok := h.svc.Admit(region, "microvm-nope"); ok {
 		t.Error("Admit resolved an unknown id")
 	}
 }

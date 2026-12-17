@@ -130,7 +130,7 @@ The seven `NetworkConnectorStateReasonCode` values are also the `NetworkConnecto
 
 `expirationInMinutes` (at most 60) and `allowedPorts` are required. Each `allowedPorts` member is exactly one of `port`, `range` or `allPorts`. m80 checks the grant at issue and enforces it at the endpoint.
 
-`CreateMicrovmShellAuthToken` succeeds for a VM run with the managed `SHELL_INGRESS` connector, alone or beside `HTTP_INGRESS`. Without it, the answer is the recorded `400 ValidationException`, "Shell access requires SHELL_INGRESS network connector to be configured on the MicroVM." `ALL_INGRESS` is accepted on `RunMicrovm` but grants no shell, since neither the model nor the developer guide names it. The shell token is refused at the HTTP endpoint, and m80 serves no shell.
+`CreateMicrovmShellAuthToken` succeeds for a VM run with the managed `SHELL_INGRESS` connector, alone or beside `HTTP_INGRESS`. Without it, the answer is the recorded `400 ValidationException`, "Shell access requires SHELL_INGRESS network connector to be configured on the MicroVM." `ALL_INGRESS` is accepted on `RunMicrovm` but grants no shell, since neither the model nor the developer guide names it. Its `expirationInMinutes` takes the HTTP token's bounds, 1 to 60. The shell token is refused at the HTTP endpoint, and m80 serves no shell. The endpoint of a VM whose ingress connectors name neither `HTTP_INGRESS` nor `ALL_INGRESS` refuses every token with `403`.
 
 ## Health and introspection
 

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -30,13 +31,31 @@ type stubVMs struct {
 	// ingress is the managed connector kinds the VM runs with; nil is the
 	// HTTP_INGRESS default.
 	ingress []string
+
+	// mu guards state and left once a proxied connection is open, when the
+	// test goroutine and the server's both reach them.
+	mu sync.Mutex
+	// left is the channel Admit hands out for the current RUNNING period.
+	left chan struct{}
+}
+
+// leave moves the VM out of RUNNING as vms does: the state changes and
+// every connection admitted in the RUNNING period is told.
+func (s *stubVMs) leave(state string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.state = state
+	if s.left != nil {
+		close(s.left)
+		s.left = nil
+	}
 }
 
 func (s *stubVMs) HasIngress(reg, id, kind string) bool {
 	if s.missing || reg != region || id != vmID {
 		return false
 	}
-	if s.ingress == nil {
+	if len(s.ingress) == 0 {
 		return kind == "HTTP_INGRESS"
 	}
 	for _, k := range s.ingress {
@@ -72,23 +91,28 @@ func (s *stubVMs) Status(reg, id string) (string, bool, bool) {
 	return s.state, s.autoResume, true
 }
 
-func (s *stubVMs) Admit(reg, id string) (uint64, bool) {
+func (s *stubVMs) Admit(reg, id string) (uint64, <-chan struct{}, bool) {
 	if s.missing || reg != region || id != vmID {
-		return 0, false
+		return 0, nil, false
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	switch s.state {
 	case "RUNNING":
 	case "SUSPENDED":
 		if !s.autoResume {
-			return 0, false
+			return 0, nil, false
 		}
 		s.woken++
 		s.state = "RUNNING"
 	default:
-		return 0, false
+		return 0, nil, false
 	}
 	s.marker++
-	return s.marker, true
+	if s.left == nil {
+		s.left = make(chan struct{})
+	}
+	return s.marker, s.left, true
 }
 
 type harness struct {
@@ -373,6 +397,64 @@ func TestShellAuthTokenOnTerminatedOrMissingVM(t *testing.T) {
 	if rec, _ := h.post("/2025-09-09/microvms/"+vmID+"/shell-auth-token",
 		map[string]any{"expirationInMinutes": 30}); rec.Code != http.StatusNotFound {
 		t.Errorf("missing: status %d, want 404", rec.Code)
+	}
+}
+
+// The shell token takes the HTTP token's bounds on expirationInMinutes, 1 to
+// 60, so no value can overflow its expiry (#117).
+func TestShellAuthTokenExpiryIsBounded(t *testing.T) {
+	h := newHarness(t, "RUNNING")
+	h.vms.ingress = []string{"SHELL_INGRESS"}
+	for _, m := range []int{0, -1, 61, 1 << 40, 153722867281} {
+		rec, doc := h.post("/2025-09-09/microvms/"+vmID+"/shell-auth-token", map[string]any{"expirationInMinutes": m})
+		if rec.Code != http.StatusBadRequest || rec.Header().Get("X-Amzn-Errortype") != "ValidationException" {
+			t.Errorf("%d: status %d %s, want 400 ValidationException", m, rec.Code, rec.Body.String())
+			continue
+		}
+		want := "at 'expirationInMinutes' failed to satisfy constraint"
+		if msg, _ := doc["message"].(string); !strings.Contains(msg, want) {
+			t.Errorf("%d: message %q", m, msg)
+		}
+	}
+	rec, doc := h.post("/2025-09-09/microvms/"+vmID+"/shell-auth-token", map[string]any{"expirationInMinutes": 60})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("60: status %d", rec.Code)
+	}
+	v := doc["authToken"].(map[string]any)[HeaderName].(string)
+	if got, valid := h.svc.Validate(v); !valid || got.ExpiresAt.Sub(got.IssuedAt) != time.Hour {
+		t.Errorf("60 minutes issued %+v valid=%v", got, valid)
+	}
+}
+
+// The HTTP endpoint serves a VM only if it has HTTP ingress: the default,
+// HTTP_INGRESS, or ALL_INGRESS. One run with other ingress alone is refused
+// as a token that does not authorize the request (#117).
+func TestEndpointNeedsHTTPIngress(t *testing.T) {
+	for _, c := range []struct {
+		ingress []string
+		want    int
+	}{
+		{nil, http.StatusOK},
+		{[]string{}, http.StatusOK},
+		{[]string{"HTTP_INGRESS"}, http.StatusOK},
+		{[]string{"ALL_INGRESS"}, http.StatusOK},
+		{[]string{"SHELL_INGRESS", "HTTP_INGRESS"}, http.StatusOK},
+		{[]string{"SHELL_INGRESS"}, http.StatusForbidden},
+		{[]string{"NO_INGRESS"}, http.StatusForbidden},
+	} {
+		h := newHarness(t, "RUNNING")
+		tok := h.issue(t, 60, allPorts())
+		h.vms.ingress = c.ingress
+		rec, _ := h.hit(tok, vmHost)
+		if rec.Code != c.want {
+			t.Errorf("%v: status %d, want %d", c.ingress, rec.Code, c.want)
+		}
+		if c.want == http.StatusForbidden && rec.Body.String() != "Token authentication failed" {
+			t.Errorf("%v: body %q, want the recorded refusal", c.ingress, rec.Body.String())
+		}
+		if c.want == http.StatusForbidden && h.vms.marker != 0 {
+			t.Errorf("%v: the refused request was recorded as traffic", c.ingress)
+		}
 	}
 }
 

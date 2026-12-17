@@ -49,10 +49,13 @@ type VMSource interface {
 	// takes it, a SUSPENDED one with auto-resume is woken and takes it, and
 	// anything else is unavailable (ok false). It bumps the state marker and
 	// resets the idle timer.
-	Admit(region, id string) (marker uint64, ok bool)
+	// left is closed when the VM leaves the RUNNING period that admitted
+	// the traffic.
+	Admit(region, id string) (marker uint64, left <-chan struct{}, ok bool)
 	IsEndpointHost(host string) bool
 	// HasIngress reports whether the VM runs with the service-managed
-	// ingress connector of this kind (HTTP_INGRESS, SHELL_INGRESS).
+	// ingress connector of this kind (HTTP_INGRESS, ALL_INGRESS,
+	// SHELL_INGRESS). A VM with no ingress list has HTTP_INGRESS only.
 	HasIngress(region, id, kind string) bool
 }
 

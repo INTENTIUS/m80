@@ -1,11 +1,13 @@
 package tokens
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 // HeaderName is the header a client presents on the VM endpoint. The model
@@ -292,6 +294,18 @@ func (e *Endpoint) serve(w http.ResponseWriter, r *http.Request, region, id stri
 		return
 	}
 
+	// UNRECORDED: endpoint-no-http-ingress — reuse-recorded
+	// A VM whose ingress connectors name neither HTTP_INGRESS nor
+	// ALL_INGRESS, one run with SHELL_INGRESS alone say, has no HTTP way in,
+	// so its endpoint refuses with the recorded words for a token that does
+	// not authorize the request. No ingress list at all is the HTTP_INGRESS
+	// default. ALL_INGRESS is taken to include HTTP, as KubeMicroVM's UAT
+	// expects of the VMs it runs with it.
+	if !e.vms.HasIngress(region, id, HTTPIngress) && !e.vms.HasIngress(region, id, AllIngress) {
+		endpointError(w, http.StatusForbidden, "Token authentication failed")
+		return
+	}
+
 	// UNRECORDED: endpoint-port-denied — reuse-recorded
 	// The guide gives 403 for a port outside the token's allowedPorts. The
 	// body was never recorded, so it reuses the recorded words for a token
@@ -308,16 +322,27 @@ func (e *Endpoint) serve(w http.ResponseWriter, r *http.Request, region, id stri
 	// without auto-resume; the rest share it because every unavailable VM AWS
 	// was observed on answered the same way. The decision and the record are
 	// one step in vms, so a suspend or terminate cannot land between them.
-	marker, admitted := e.vms.Admit(region, id)
+	marker, left, admitted := e.vms.Admit(region, id)
 	if !admitted {
 		unavailable(w)
 		return
 	}
 
 	// Only now, with the token, the port and the VM all passed, may a
-	// request reach an upstream the user named for this VM's image.
+	// request reach an upstream the user named for this VM's image, and
+	// only on a port the user mapped. An unmapped port answers as an
+	// unreachable app does and nothing is dialled.
 	if up, ok := e.upstreamFor(region, id); ok {
-		proxy(w, r, id, up.address(req.port))
+		addr, mapped := up.address(req.port)
+		if !mapped {
+			unavailable(w)
+			return
+		}
+		// The connection, a WebSocket tunnel included, lasts only as long as
+		// the VM stays RUNNING and the token stays good.
+		ctx, stop := e.bound(r.Context(), left, t.ExpiresAt)
+		defer stop()
+		proxy(w, r.WithContext(ctx), id, addr)
 		return
 	}
 
@@ -344,6 +369,28 @@ func (e *Endpoint) serve(w http.ResponseWriter, r *http.Request, region, id stri
 		"stateMarker": marker,
 		"emulator":    "m80",
 	})
+}
+
+// bound derives a context that ends when the VM leaves RUNNING (left closes)
+// or the token expires, whichever is first. The clock callback holds only a
+// channel, so a request that ends first leaves nothing of note behind.
+func (e *Endpoint) bound(parent context.Context, left <-chan struct{}, expires time.Time) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(parent)
+	expired := make(chan struct{})
+	if d := expires.Sub(e.svc.clock.Now()); d > 0 {
+		e.svc.clock.After(d, func() { close(expired) })
+	} else {
+		close(expired)
+	}
+	go func() {
+		select {
+		case <-left:
+		case <-expired:
+		case <-ctx.Done():
+		}
+		cancel()
+	}()
+	return ctx, cancel
 }
 
 // unavailable is what a VM that cannot serve answers: 502 with an empty body,

@@ -5,69 +5,83 @@ import (
 	"net"
 	"net/http"
 	"net/http/httputil"
+	"path"
 	"sort"
 	"strconv"
 	"strings"
 )
 
-// Upstreams maps image names to a local address that stands in for the app
-// inside a VM run from that image (#120). It is the value of the repeatable
-// -vm-upstream flag, image=host:port. Empty, the endpoint answers with its
-// stub exactly as it always has.
+// Upstreams maps image names to the local addresses that stand in for the
+// app inside a VM run from that image (#120). It is the value of the
+// repeatable -vm-upstream flag. Empty, the endpoint answers with its stub
+// exactly as it always has.
 //
-// The port a request selects picks the upstream port: 8080, the default,
-// goes to the flag's port, and any other port N goes to the same host's
-// port N. So image=localhost:3000 sends a plain request to localhost:3000
-// and one naming X-aws-proxy-port: 9000 to localhost:9000.
+// Only ports the operator mapped are forwarded. image=host:port maps port
+// 8080, the default, and image:N=host:port maps port N. A request selecting
+// a port of a mapped image that has no mapping answers as an unreachable
+// upstream does and dials nothing, so a token granting every port cannot
+// reach whatever else listens on the upstream host.
 type Upstreams map[string]upstream
 
-type upstream struct {
-	host string
-	port int
-}
+// upstream is one image's mappings, from the port inside the VM to the
+// host:port that answers for it.
+type upstream map[int]string
 
 // String is for the flag package.
 func (u Upstreams) String() string {
-	names := make([]string, 0, len(u))
-	for name := range u {
-		names = append(names, name)
+	var parts []string
+	for name, ports := range u {
+		for port, addr := range ports {
+			key := name
+			if port != defaultPort {
+				key += ":" + strconv.Itoa(port)
+			}
+			parts = append(parts, key+"="+addr)
+		}
 	}
-	sort.Strings(names)
-	parts := make([]string, len(names))
-	for i, name := range names {
-		parts[i] = name + "=" + net.JoinHostPort(u[name].host, strconv.Itoa(u[name].port))
-	}
+	sort.Strings(parts)
 	return strings.Join(parts, ",")
 }
 
-// Set parses one image=host:port. Naming an image twice is an error rather
-// than a silent override.
+const upstreamUsage = "want <image-name>[:<port>]=<host:port>"
+
+// Set parses one image=host:port or image:N=host:port. Mapping the same
+// port of an image twice is an error rather than a silent override.
 func (u Upstreams) Set(spec string) error {
-	name, addr, ok := strings.Cut(spec, "=")
-	if !ok || name == "" {
-		return fmt.Errorf("%q: want <image-name>=<host:port>", spec)
+	key, addr, ok := strings.Cut(spec, "=")
+	if !ok || key == "" {
+		return fmt.Errorf("%q: %s", spec, upstreamUsage)
+	}
+	name, vmPort := key, defaultPort
+	if i := strings.LastIndexByte(key, ':'); i >= 0 {
+		n, ok := parsePort(key[i+1:])
+		if !ok || i == 0 {
+			return fmt.Errorf("%q: %s, with a port of 1 to 65535", spec, upstreamUsage)
+		}
+		name, vmPort = key[:i], n
 	}
 	host, portText, err := net.SplitHostPort(addr)
 	if err != nil || host == "" {
-		return fmt.Errorf("%q: want <image-name>=<host:port>", spec)
+		return fmt.Errorf("%q: %s", spec, upstreamUsage)
 	}
 	port, ok := parsePort(portText)
 	if !ok {
 		return fmt.Errorf("%q: port must be 1 to 65535", spec)
 	}
-	if _, dup := u[name]; dup {
-		return fmt.Errorf("%q: image %s named twice", spec, name)
+	if _, dup := u[name][vmPort]; dup {
+		return fmt.Errorf("%q: port %d of image %s mapped twice", spec, vmPort, name)
 	}
-	u[name] = upstream{host: host, port: port}
+	if u[name] == nil {
+		u[name] = upstream{}
+	}
+	u[name][vmPort] = net.JoinHostPort(host, strconv.Itoa(port))
 	return nil
 }
 
-// address is where a request for port inside the VM goes.
-func (up upstream) address(port int) string {
-	if port == defaultPort {
-		port = up.port
-	}
-	return net.JoinHostPort(up.host, strconv.Itoa(port))
+// address is where a request for port inside the VM goes, if anywhere.
+func (up upstream) address(port int) (string, bool) {
+	addr, ok := up[port]
+	return addr, ok
 }
 
 // ImageOf names the image a VM was run from, by name rather than ARN.
@@ -91,11 +105,11 @@ func (e *Endpoint) upstreamFor(region, id string) (upstream, bool) {
 	ups, imageOf := e.upstreams, e.imageOf
 	e.mu.RUnlock()
 	if len(ups) == 0 || imageOf == nil {
-		return upstream{}, false
+		return nil, false
 	}
 	name, ok := imageOf(region, id)
 	if !ok {
-		return upstream{}, false
+		return nil, false
 	}
 	up, ok := ups[name]
 	return up, ok
@@ -123,11 +137,8 @@ func proxy(w http.ResponseWriter, r *http.Request, id, addr string) {
 			// path it would see behind the real hostname.
 			prefix := PathPrefix + id
 			if strings.HasPrefix(out.URL.Path, prefix) {
-				out.URL.Path = strings.TrimPrefix(out.URL.Path, prefix)
-				out.URL.RawPath = strings.TrimPrefix(out.URL.RawPath, prefix)
-				if out.URL.Path == "" {
-					out.URL.Path, out.URL.RawPath = "/", ""
-				}
+				out.URL.Path = appPath(strings.TrimPrefix(out.URL.Path, prefix))
+				out.URL.RawPath = ""
 			}
 			// The credentials and the routing are the endpoint's, and stop
 			// here, so a token never reaches the guest.
@@ -145,6 +156,19 @@ func proxy(w http.ResponseWriter, r *http.Request, id, addr string) {
 		},
 	}
 	rp.ServeHTTP(w, r)
+}
+
+// appPath turns what follows /_m80/vm/<id> into the path the app sees: always
+// rooted, with dot segments resolved so nothing climbs above the root, and
+// a trailing slash kept. RawPath is cleared by the caller, so an escaped
+// slash in the original goes out as a plain one and the request line is
+// always well formed.
+func appPath(rest string) string {
+	p := path.Clean("/" + rest)
+	if strings.HasSuffix(rest, "/") && p != "/" {
+		p += "/"
+	}
+	return p
 }
 
 // stripSubprotocols drops the token and port subprotocols and keeps the
