@@ -244,18 +244,13 @@ func (h *handlers) create(w http.ResponseWriter, r *http.Request) {
 
 	// ClientToken is an idempotency token: the model says a retry with the
 	// same one returns the existing connector rather than a duplicate.
-	if existing, found := h.svc.ByName(region, *req.Name); found {
-		if existing.ClientToken == *req.ClientToken {
-			api.WriteJSON(w, http.StatusAccepted, base(h.svc.Snapshot(existing)))
-			return
-		}
+	conn, err := h.svc.Create(region, AccountID, *req.Name, role, *req.ClientToken, cfg)
+	if err == ErrNameTaken {
 		api.WriteError(w, http.StatusConflict, "ResourceConflictException", map[string]any{
 			"message": "Network connector " + *req.Name + " already exists",
 		})
 		return
 	}
-
-	conn := h.svc.Create(region, AccountID, *req.Name, role, *req.ClientToken, cfg)
 	api.WriteJSON(w, http.StatusAccepted, base(h.svc.Snapshot(conn)))
 }
 
@@ -306,13 +301,12 @@ func (h *handlers) update(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if snap := h.svc.Snapshot(conn); snap.State == StateDeleting {
+	if err := h.svc.Update(conn, &cfg, role); err == ErrDeleting {
 		api.WriteError(w, http.StatusConflict, "ResourceConflictException", map[string]any{
-			"message": "Network connector " + snap.ID + " is being deleted and cannot be updated",
+			"message": "Network connector " + h.svc.Snapshot(conn).ID + " is being deleted and cannot be updated",
 		})
 		return
 	}
-	h.svc.Update(conn, &cfg, role)
 	api.WriteJSON(w, http.StatusAccepted, updated(h.svc.Snapshot(conn)))
 }
 
