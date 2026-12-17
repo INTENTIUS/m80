@@ -51,13 +51,6 @@
       ]
     },
     {
-      "issue": 113,
-      "title": "connectors: allow 16 security groups",
-      "findings": [
-        "CHANGED shape Lambda Core/NetworkConnectorSecurityGroupIds max: 5 -> 16"
-      ]
-    },
-    {
       "issue": 115,
       "title": "images: x86 rules, INTEL chipset, base image v3+, one architecture per version",
       "findings": [

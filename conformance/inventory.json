@@ -1317,7 +1317,7 @@
         "type": "list",
         "element": "NetworkConnectorSecurityGroupId",
         "min": 0,
-        "max": 5
+        "max": 16
       },
       "NetworkConnectorState": {
         "type": "string",

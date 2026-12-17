@@ -10,7 +10,11 @@
 // A client written from the model alone gets four 400s in a row.
 package connectors
 
-import "time"
+import (
+	"time"
+
+	"github.com/intentius/m80/conformance"
+)
 
 // NetworkConnectorState.
 const (
@@ -73,12 +77,25 @@ const (
 
 // Model constraints on the VPC egress configuration.
 const (
-	MinSubnets        = 1
-	MaxSubnets        = 16
-	MaxSecurityGroups = 5
-	MaxClientToken    = 64
-	MaxName           = 140
+	MaxClientToken = 64
+	MaxName        = 140
 )
+
+// The list bounds are the model's, read from the embedded inventory rather
+// than written here, so a limit AWS raises (security groups went from 5 to 16
+// on 2026-10-12) arrives with `modelwatch -update`.
+var (
+	MinSubnets, MaxSubnets               = bounds("NetworkConnectorSubnetIds")
+	MinSecurityGroups, MaxSecurityGroups = bounds("NetworkConnectorSecurityGroupIds")
+)
+
+func bounds(shape string) (min, max int) {
+	min, max, ok := conformance.Bounds("Lambda Core", shape)
+	if !ok {
+		panic("connectors: the inventory has no bounds for " + shape)
+	}
+	return min, max
+}
 
 // VpcEgress is the only member of the NetworkConnectorConfiguration union.
 type VpcEgress struct {

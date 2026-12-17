@@ -33,3 +33,27 @@ func Operations() []string {
 	sort.Strings(out)
 	return out
 }
+
+// Bounds is the model's min and max for a list or string shape of one service ("Lambda Core"), read from the
+// inventory so a limit AWS raises reaches m80 when the inventory is
+// refreshed, with no constant to edit. ok is false when the shape is absent
+// or has no max; min is 0 when the shape has none.
+func Bounds(service, shape string) (min, max int, ok bool) {
+	var doc struct {
+		Shapes map[string]map[string]struct {
+			Min *int `json:"min"`
+			Max *int `json:"max"`
+		} `json:"shapes"`
+	}
+	if err := json.Unmarshal(inventoryJSON, &doc); err != nil {
+		panic("conformance: embedded inventory.json: " + err.Error())
+	}
+	s, found := doc.Shapes[service][shape]
+	if !found || s.Max == nil {
+		return 0, 0, false
+	}
+	if s.Min != nil {
+		min = *s.Min
+	}
+	return min, *s.Max, true
+}

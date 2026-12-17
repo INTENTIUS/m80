@@ -395,8 +395,8 @@ func TestModelConstraintsAnswerValidationException(t *testing.T) {
 			"at 'configuration.vpcEgressConfiguration.subnetIds' failed to satisfy constraint: Member must have length greater than or equal to 1"},
 		{"17 subnets", func(b map[string]any) { vpc(b)["SubnetIds"] = many("subnet", 17) },
 			"at 'configuration.vpcEgressConfiguration.subnetIds' failed to satisfy constraint: Member must have length less than or equal to 16"},
-		{"6 security groups", func(b map[string]any) { vpc(b)["SecurityGroupIds"] = many("sg", 6) },
-			"at 'configuration.vpcEgressConfiguration.securityGroupIds' failed to satisfy constraint: Member must have length less than or equal to 5"},
+		{"17 security groups", func(b map[string]any) { vpc(b)["SecurityGroupIds"] = many("sg", 17) },
+			"at 'configuration.vpcEgressConfiguration.securityGroupIds' failed to satisfy constraint: Member must have length less than or equal to 16"},
 		{"bad protocol", func(b map[string]any) { vpc(b)["NetworkProtocol"] = "IPv6" },
 			"at 'configuration.vpcEgressConfiguration.networkProtocol' failed to satisfy constraint: Member must satisfy enum value set: [IPv4, DualStack]"},
 		{"bad compute type", func(b map[string]any) {
@@ -473,6 +473,26 @@ func TestZeroSecurityGroupsIsLegal(t *testing.T) {
 	sgs := vpc(doc)["SecurityGroupIds"]
 	if sgs == nil {
 		t.Error("SecurityGroupIds is null, want []")
+	}
+}
+
+// #113: sixteen security groups are legal, and the limit is the model's own.
+func TestSixteenSecurityGroupsAreLegal(t *testing.T) {
+	h := newHarness(t)
+	sgs := make([]any, 16)
+	for i := range sgs {
+		sgs[i] = "sg-0000000000000000" + string(rune('a'+i))
+	}
+	rec, doc := h.do("POST", "/2026-04-04/network-connectors",
+		createBody("sixteen", func(b map[string]any) { vpc(b)["SecurityGroupIds"] = sgs }))
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("status %d (%s)", rec.Code, rec.Body.String())
+	}
+	if got := vpc(doc)["SecurityGroupIds"].([]any); len(got) != 16 {
+		t.Errorf("%d security groups came back, want 16", len(got))
+	}
+	if MaxSecurityGroups != 16 {
+		t.Errorf("MaxSecurityGroups %d, want the model's 16", MaxSecurityGroups)
 	}
 }
 
