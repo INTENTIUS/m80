@@ -415,7 +415,27 @@ func (h *handlers) list(w http.ResponseWriter, r *http.Request) {
 	api.WriteJSON(w, http.StatusOK, body)
 }
 
+// refusePinned answers a version-qualified identifier on an operation that
+// acts on the whole connector.
+//
+// UNRECORDED: connector-pinned-refusal — follow-the-model
+// UpdateNetworkConnector and DeleteNetworkConnector change the connector, not
+// a version, so a pinned ARN names nothing they can act on. m80 refuses it
+// with InvalidParameterValueException, as ListNetworkConnectorVersions does,
+// rather than dropping the suffix and acting on the whole connector. Never
+// recorded; the message is m80's.
+func refusePinned(w http.ResponseWriter, r *http.Request) bool {
+	if _, _, qualified, ok := splitIdentifier(r.PathValue("Identifier")); ok && qualified {
+		invalidParameter(w, "Identifier must not include a version: this operation acts on the whole connector")
+		return true
+	}
+	return false
+}
+
 func (h *handlers) update(w http.ResponseWriter, r *http.Request) {
+	if refusePinned(w, r) {
+		return
+	}
 	conn, ok := h.lookup(w, r)
 	if !ok {
 		return
@@ -440,6 +460,9 @@ func (h *handlers) update(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handlers) delete(w http.ResponseWriter, r *http.Request) {
+	if refusePinned(w, r) {
+		return
+	}
 	conn, ok := h.lookup(w, r)
 	if !ok {
 		return
