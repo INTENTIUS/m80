@@ -100,11 +100,13 @@ func (s *Service) Snapshots(region string) []*Image {
 func (img *Image) clone() *Image {
 	c := *img
 	c.Tags = copyTags(img.Tags)
+	c.CPUArchitectures = cloneStrings(img.CPUArchitectures)
 	c.LatestActive = cloneStr(img.LatestActive)
 	c.LatestFailed = cloneStr(img.LatestFailed)
 	c.Versions = make([]*Version, 0, len(img.Versions))
 	for _, v := range img.Versions {
 		vc := *v
+		vc.CPUArchitectures = cloneStrings(v.CPUArchitectures)
 		vc.Builds = make([]*Build, 0, len(v.Builds))
 		for _, b := range v.Builds {
 			bc := *b
@@ -122,6 +124,15 @@ func cloneStr(p *string) *string {
 	}
 	v := *p
 	return &v
+}
+
+// cloneStrings keeps nil distinct from empty: an image created without
+// cpuConfigurations answers null, one created with an empty list answers [].
+func cloneStrings(in []string) []string {
+	if in == nil {
+		return nil
+	}
+	return append([]string{}, in...)
 }
 
 // ResolveRunnable implements the vms package's ImageResolver: an image that
@@ -196,6 +207,7 @@ func (s *Service) Create(region, name string, spec Spec) (*Image, error) {
 		MemoryMiB:    spec.MemoryMiB,
 		Tags:         map[string]string{},
 	}
+	img.CPUArchitectures = cloneStrings(spec.CPUArchitectures)
 	v := s.mintVersionLocked(img, "1.0", spec)
 	img.LatestVersion = v.Version
 	s.collection(region).Put(name, img)
@@ -217,6 +229,7 @@ func (s *Service) Update(img *Image, spec Spec) *Image {
 	img.BuildRoleArn = spec.BuildRoleArn
 	img.CodeURI = spec.CodeURI
 	img.MemoryMiB = spec.MemoryMiB
+	img.CPUArchitectures = cloneStrings(spec.CPUArchitectures)
 
 	v := s.mintVersionLocked(img, nextVersion(img.LatestVersion), spec)
 	img.LatestVersion = v.Version
@@ -231,6 +244,9 @@ type Spec struct {
 	CodeURI      string
 	Description  *string
 	MemoryMiB    int
+	// CPUArchitectures is the request's cpuConfigurations, one validated
+	// Architecture per entry. nil means the member was absent.
+	CPUArchitectures []string
 }
 
 func (s *Service) mintVersionLocked(img *Image, version string, spec Spec) *Version {
@@ -247,22 +263,50 @@ func (s *Service) mintVersionLocked(img *Image, version string, spec Spec) *Vers
 		MemoryMiB:    spec.MemoryMiB,
 		CreatedAt:    now,
 		UpdatedAt:    now,
+
+		CPUArchitectures: cloneStrings(spec.CPUArchitectures),
 	}
 	// Two builds per version, one per Graviton generation, newest first —
-	// recorded. A single build would look right until a client counted them.
-	for _, gen := range []string{"4", "3"} {
-		v.Builds = append(v.Builds, &Build{
-			BuildID:           newUUID(),
-			ImageVersion:      version,
-			State:             BuildPending,
-			Architecture:      "ARM_64",
-			Chipset:           "GRAVITON",
-			ChipsetGeneration: gen,
-			CreatedAt:         now,
-		})
+	// recorded for ARM_64. A single build would look right until a client
+	// counted them.
+	//
+	// An X86_64 build has never been recorded. It takes the recorded ARM_64
+	// shape with only the architecture changed: the model's Chipset enum has
+	// GRAVITON and nothing else, and a chipset or generation m80 coined
+	// would be a value a client could branch on. A request listing several
+	// architectures gets a pair of builds per architecture, in request order.
+	for _, arch := range buildArchitectures(spec.CPUArchitectures) {
+		for _, gen := range []string{"4", "3"} {
+			v.Builds = append(v.Builds, &Build{
+				BuildID:           newUUID(),
+				ImageVersion:      version,
+				State:             BuildPending,
+				Architecture:      arch,
+				Chipset:           "GRAVITON",
+				ChipsetGeneration: gen,
+				CreatedAt:         now,
+			})
+		}
 	}
 	img.Versions = append(img.Versions, v)
 	return v
+}
+
+// buildArchitectures is the architectures a version builds for: the request's,
+// once each and in order, or the recorded default when it named none.
+func buildArchitectures(requested []string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, a := range requested {
+		if !seen[a] {
+			seen[a] = true
+			out = append(out, a)
+		}
+	}
+	if len(out) == 0 {
+		return []string{DefaultArchitecture}
+	}
+	return out
 }
 
 // startBuildLocked walks PENDING → IN_PROGRESS → SUCCESSFUL, then settles the

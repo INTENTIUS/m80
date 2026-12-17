@@ -6,7 +6,7 @@ The Lambda MicroVMs control plane and the minimal data-plane edges a client can 
 
 | Area | Behavior |
 |------|----------|
-| MicroVM images | Create from an S3 source reference, build lifecycle with deterministic delay, base image catalog, versions, asynchronous delete |
+| MicroVM images | Create from an S3 source reference, `ARM_64` and `X86_64` builds, build lifecycle with deterministic delay, base image catalog, versions, asynchronous delete |
 | MicroVMs | Create from an image, run, suspend, resume, terminate, idle and suspend timers |
 | State preservation | A suspended VM resumes with its prior state marker intact, the eight hour cap enforced on the injected clock |
 | Tokens | Issue per-VM auth tokens, validate `X-aws-proxy-auth` on the VM endpoint |
@@ -46,4 +46,4 @@ Behavioral truth comes from the AWS docs and, where docs are silent, from probin
 
 ## Non-goals that could become goals
 
-x86 support tracking, if AWS adds it. GPU, likewise. Multi-region behavior beyond a region field on every resource. Each waits for the real service to move first.
+GPU support, if AWS adds it. Multi-region behavior beyond a region field on every resource. Each waits for the real service to move first.

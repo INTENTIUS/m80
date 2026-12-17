@@ -17,7 +17,7 @@ func detail(img *Image) map[string]any {
 		"buildPhaseOverrides":      nil,
 		"buildRoleArn":             img.BuildRoleArn,
 		"codeArtifact":             map[string]any{"uri": img.CodeURI},
-		"cpuConfigurations":        nil,
+		"cpuConfigurations":        cpuConfigurations(img.CPUArchitectures),
 		"createdAt":                epoch(img.CreatedAt),
 		"description":              strOrNil(img.Description),
 		"egressNetworkConnectors":  []any{managedConnectorARN(img.Region, "INTERNET_EGRESS")},
@@ -85,7 +85,7 @@ func versionDetail(img *Image, v *Version) map[string]any {
 		"baseImageVersion":         v.BaseVersion,
 		"buildRoleArn":             v.BuildRoleArn,
 		"codeArtifact":             map[string]any{"uri": v.CodeURI},
-		"cpuConfigurations":        nil,
+		"cpuConfigurations":        cpuConfigurations(v.CPUArchitectures),
 		"createdAt":                epoch(v.CreatedAt),
 		"description":              strOrNil(v.Description),
 		"egressNetworkConnectors":  []any{managedConnectorARN(img.Region, "INTERNET_EGRESS")},
@@ -130,6 +130,20 @@ func buildDetail(img *Image, b *Build) map[string]any {
 		"memorySnapshotSizeInBytes": 609087488,
 	}
 	return body
+}
+
+// cpuConfigurations renders the CpuConfigurationList the model gives the
+// create, update and version responses. Absent from the request is null,
+// recorded; present is echoed as the model shapes it.
+func cpuConfigurations(archs []string) any {
+	if archs == nil {
+		return nil
+	}
+	out := make([]any, 0, len(archs))
+	for _, a := range archs {
+		out = append(out, map[string]any{"architecture": a})
+	}
+	return out
 }
 
 func strOrNil(s *string) any {

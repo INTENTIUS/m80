@@ -63,6 +63,46 @@ type createRequest struct {
 	Resources []struct {
 		MinimumMemoryInMiB *int `json:"minimumMemoryInMiB"`
 	} `json:"resources"`
+	CPUConfigurations []struct {
+		Architecture *string `json:"architecture"`
+	} `json:"cpuConfigurations"`
+}
+
+// architectures validates cpuConfigurations against the model's
+// CpuConfiguration (architecture required) and Architecture enum. It returns
+// the architectures, nil when the member was absent, and one failure per bad
+// entry in the service's validation-message form, with the list path
+// 1-indexed as the service writes list members.
+func (req *createRequest) architectures() ([]string, []string) {
+	if req.CPUConfigurations == nil {
+		return nil, nil
+	}
+	archs := make([]string, 0, len(req.CPUConfigurations))
+	var failures []string
+	for i, c := range req.CPUConfigurations {
+		path := fmt.Sprintf("cpuConfigurations.%d.member.architecture", i+1)
+		switch {
+		case c.Architecture == nil:
+			failures = append(failures, fmt.Sprintf(
+				"Value null at '%s' failed to satisfy constraint: Member must not be null", path))
+		case !validArchitecture(*c.Architecture):
+			failures = append(failures, fmt.Sprintf(
+				"Value '%s' at '%s' failed to satisfy constraint: Member must satisfy enum value set: [%s]",
+				*c.Architecture, path, strings.Join(Architectures, ", ")))
+		default:
+			archs = append(archs, *c.Architecture)
+		}
+	}
+	return archs, failures
+}
+
+func validArchitecture(a string) bool {
+	for _, known := range Architectures {
+		if a == known {
+			return true
+		}
+	}
+	return false
 }
 
 func decode(r *http.Request, into any) error {
@@ -129,6 +169,8 @@ func (h *handlers) create(w http.ResponseWriter, r *http.Request) {
 			"Value '%s' at 'name' failed to satisfy constraint: Member must satisfy regular expression pattern: %s",
 			*req.Name, namePatternSource))
 	}
+	archs, archFailures := req.architectures()
+	failures = append(failures, archFailures...)
 	if len(failures) > 0 {
 		validationError(w, failures)
 		return
@@ -167,11 +209,12 @@ func (h *handlers) create(w http.ResponseWriter, r *http.Request) {
 	}
 
 	img, err := h.svc.Create(region, *req.Name, Spec{
-		BaseImageArn: *req.BaseImageArn,
-		BuildRoleArn: *req.BuildRoleArn,
-		CodeURI:      req.CodeArtifact.URI,
-		Description:  req.Description,
-		MemoryMiB:    memory,
+		BaseImageArn:     *req.BaseImageArn,
+		BuildRoleArn:     *req.BuildRoleArn,
+		CodeURI:          req.CodeArtifact.URI,
+		Description:      req.Description,
+		MemoryMiB:        memory,
+		CPUArchitectures: archs,
 	})
 	switch err {
 	case nil:
@@ -249,6 +292,8 @@ func (h *handlers) update(w http.ResponseWriter, r *http.Request) {
 	if req.BuildRoleArn == nil {
 		failures = append(failures, "Value null at 'buildRoleArn' failed to satisfy constraint: Member must not be null")
 	}
+	archs, archFailures := req.architectures()
+	failures = append(failures, archFailures...)
 	if len(failures) > 0 {
 		validationError(w, failures)
 		return
@@ -270,11 +315,12 @@ func (h *handlers) update(w http.ResponseWriter, r *http.Request) {
 	}
 
 	snap := h.svc.Update(img, Spec{
-		BaseImageArn: *req.BaseImageArn,
-		BuildRoleArn: *req.BuildRoleArn,
-		CodeURI:      req.CodeArtifact.URI,
-		Description:  req.Description,
-		MemoryMiB:    memory,
+		BaseImageArn:     *req.BaseImageArn,
+		BuildRoleArn:     *req.BuildRoleArn,
+		CodeURI:          req.CodeArtifact.URI,
+		Description:      req.Description,
+		MemoryMiB:        memory,
+		CPUArchitectures: archs,
 	})
 	api.WriteJSON(w, http.StatusOK, detail(snap))
 }

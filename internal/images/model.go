@@ -49,6 +49,14 @@ const (
 	StatusInactive = "INACTIVE"
 )
 
+// Architectures is the model's Architecture enum, in the model's order,
+// which is the order the enum constraint message lists them in.
+var Architectures = []string{"ARM_64", "X86_64"}
+
+// DefaultArchitecture is what an image created without cpuConfigurations
+// builds for, recorded: every recorded build is ARM_64.
+const DefaultArchitecture = "ARM_64"
+
 // MemoryTiers are the five the service accepts. The schema types this as an
 // open integer; the service does not.
 var MemoryTiers = []int{512, 1024, 2048, 4096, 8192}
@@ -89,7 +97,11 @@ type Version struct {
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
 	Deleting     bool
-	Builds       []*Build
+	// CPUArchitectures is the cpuConfigurations the version was built from,
+	// one Architecture per entry. nil when the request had none, which the
+	// service answers as null.
+	CPUArchitectures []string
+	Builds           []*Build
 }
 
 // Image is the named resource.
@@ -106,6 +118,9 @@ type Image struct {
 	CodeURI      string
 	MemoryMiB    int
 	Tags         map[string]string
+	// CPUArchitectures is the image's current cpuConfigurations, as on
+	// Version.
+	CPUArchitectures []string
 
 	// LatestVersion is the newest minted version, which the detail
 	// projection reports as imageVersion. LatestActive is the newest one that

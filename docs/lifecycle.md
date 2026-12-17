@@ -12,7 +12,9 @@ Three layers, each with its own state enum.
 | Version (one build lineage) | `MicrovmImageVersionState` | `PENDING`, `IN_PROGRESS`, `SUCCESSFUL`, `FAILED`, `DELETING`, `DELETED`, `DELETE_FAILED` |
 | Build (one attempt) | `BuildState` | `PENDING`, `IN_PROGRESS`, `SUCCESSFUL`, `FAILED` |
 
-Versions also carry `MicrovmImageVersionStatus` (`ACTIVE`, `INACTIVE`), a separate axis from build progress. Architecture is `ARM_64` on `GRAVITON` only, m80 rejects anything else the way the service would.
+Versions also carry `MicrovmImageVersionStatus` (`ACTIVE`, `INACTIVE`), a separate axis from build progress.
+
+Architecture comes from `cpuConfigurations` on create and update, one entry per architecture, each `ARM_64` or `X86_64` from the model's `Architecture` enum. Any other value, or an entry without one, is a `400 ValidationException` counted with the request's other member failures. The image and each version echo the list they were built from. A request without it answers `cpuConfigurations: null` and builds `ARM_64`, recorded. Each version has two builds per architecture, Graviton generations `4` then `3`. An `X86_64` build was never recorded, so m80 gives it the recorded `ARM_64` shape with only the architecture changed, `chipset` included: `GRAVITON` is the only value in the model's `Chipset` enum. [When m80 has not seen it](unrecorded.md) lists that choice.
 
 Build takes a deterministic delay on the injected clock, default a few seconds of wall time when no test clock is attached, so demos feel real and tests run instant. A failure injection knob forces `FAILED` for compensation testing.
 
