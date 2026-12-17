@@ -6,7 +6,7 @@
 # filesystem. A tester who runs this in CI should be able to treat it as a
 # process that happens to be in a container, not as infrastructure.
 
-FROM golang:1.25 AS build
+FROM golang:1.27 AS build
 
 WORKDIR /src
 

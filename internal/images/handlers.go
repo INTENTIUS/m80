@@ -19,11 +19,14 @@ import (
 // real one the nil checker means no VMs exist.
 type VMChecker interface {
 	HasRunningVMs(region, imageArn string) bool
+	// HasRunningVMsOn is HasRunningVMs for one version of the image.
+	HasRunningVMsOn(region, imageArn, version string) bool
 }
 
 type noVMs struct{}
 
-func (noVMs) HasRunningVMs(string, string) bool { return false }
+func (noVMs) HasRunningVMs(string, string) bool           { return false }
+func (noVMs) HasRunningVMsOn(string, string, string) bool { return false }
 
 // Register wires every image, version, and build operation.
 func Register(srv *api.Server, svc *Service, vms VMChecker) {
@@ -63,6 +66,48 @@ type createRequest struct {
 	Resources []struct {
 		MinimumMemoryInMiB *int `json:"minimumMemoryInMiB"`
 	} `json:"resources"`
+	CPUConfigurations []struct {
+		Architecture *string `json:"architecture"`
+	} `json:"cpuConfigurations"`
+}
+
+// UNRECORDED: cpu-architecture-invalid — extrapolate
+//
+// architectures validates cpuConfigurations against the model's
+// CpuConfiguration (architecture required) and Architecture enum. It returns
+// the architectures, nil when the member was absent, and one failure per bad
+// entry in the service's validation-message form, with the list path
+// 1-indexed as the service writes list members.
+func (req *createRequest) architectures() ([]string, []string) {
+	if req.CPUConfigurations == nil {
+		return nil, nil
+	}
+	archs := make([]string, 0, len(req.CPUConfigurations))
+	var failures []string
+	for i, c := range req.CPUConfigurations {
+		path := fmt.Sprintf("cpuConfigurations.%d.member.architecture", i+1)
+		switch {
+		case c.Architecture == nil:
+			failures = append(failures, fmt.Sprintf(
+				"Value null at '%s' failed to satisfy constraint: Member must not be null", path))
+		case !validArchitecture(*c.Architecture):
+			failures = append(failures, fmt.Sprintf(
+				"Value '%s' at '%s' failed to satisfy constraint: Member must satisfy enum value set: [%s]",
+				*c.Architecture, path, strings.Join(Architectures, ", ")))
+		default:
+			archs = append(archs, *c.Architecture)
+		}
+	}
+	return archs, failures
+}
+
+func validArchitecture(a string) bool {
+	for _, known := range Architectures {
+		if a == known {
+			return true
+		}
+	}
+	return false
 }
 
 func decode(r *http.Request, into any) error {
@@ -129,6 +174,8 @@ func (h *handlers) create(w http.ResponseWriter, r *http.Request) {
 			"Value '%s' at 'name' failed to satisfy constraint: Member must satisfy regular expression pattern: %s",
 			*req.Name, namePatternSource))
 	}
+	archs, archFailures := req.architectures()
+	failures = append(failures, archFailures...)
 	if len(failures) > 0 {
 		validationError(w, failures)
 		return
@@ -139,7 +186,10 @@ func (h *handlers) create(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// A build is a snapshot create, so the concurrent-snapshot cap applies
-	// here. Off unless a tester arms it.
+	// here. Off unless a tester arms it. Checked here so a throttle keeps its
+	// place ahead of the memory and base-image errors, and again inside
+	// Create under the lock that publishes the image, so two concurrent
+	// creates cannot both pass a cap only one fits under.
 	if q := h.svc.SnapshotQuota; q != nil {
 		if !q.AllowSnapshotCreate(h.svc.BuildsInFlight(api.RegionFromRequest(r))) {
 			limits.WriteSnapshotThrottle(w, 5)
@@ -163,20 +213,25 @@ func (h *handlers) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// The name stays reserved through the asynchronous delete window, so a
-	// create during it is refused rather than resurrecting the image.
-	if _, exists := h.svc.Get(region, *req.Name); exists {
+	img, err := h.svc.Create(region, *req.Name, Spec{
+		BaseImageArn:     *req.BaseImageArn,
+		BuildRoleArn:     *req.BuildRoleArn,
+		CodeURI:          req.CodeArtifact.URI,
+		Description:      req.Description,
+		MemoryMiB:        memory,
+		CPUArchitectures: archs,
+	})
+	switch err {
+	case nil:
+	case ErrSnapshotQuota:
+		limits.WriteSnapshotThrottle(w, 5)
+		return
+	case ErrImageExists:
 		badRequest(w, "MicroVM image already exists: "+*req.Name)
 		return
+	default:
+		panic("images: unexpected create error: " + err.Error())
 	}
-
-	img := h.svc.Create(region, *req.Name, Spec{
-		BaseImageArn: *req.BaseImageArn,
-		BuildRoleArn: *req.BuildRoleArn,
-		CodeURI:      req.CodeArtifact.URI,
-		Description:  req.Description,
-		MemoryMiB:    memory,
-	})
 	api.WriteJSON(w, http.StatusCreated, createDetail(img))
 }
 
@@ -189,6 +244,8 @@ func validTier(m int) bool {
 	return false
 }
 
+// lookup resolves the image in the path. The *Image is live service state,
+// for passing back to the Service's methods; render only from a Snapshot.
 func (h *handlers) lookup(w http.ResponseWriter, r *http.Request) (*Image, string, bool) {
 	region := api.RegionFromRequest(r)
 	identifier := r.PathValue("imageIdentifier")
@@ -205,13 +262,13 @@ func (h *handlers) get(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	api.WriteJSON(w, http.StatusOK, summary(img))
+	api.WriteJSON(w, http.StatusOK, summary(h.svc.Snapshot(img)))
 }
 
 func (h *handlers) list(w http.ResponseWriter, r *http.Request) {
 	region := api.RegionFromRequest(r)
 	items := make([]any, 0)
-	for _, img := range h.svc.List(region) {
+	for _, img := range h.svc.Snapshots(region) {
 		items = append(items, listItem(img))
 	}
 	api.WriteJSON(w, http.StatusOK, map[string]any{"items": items, "nextToken": nil})
@@ -240,6 +297,8 @@ func (h *handlers) update(w http.ResponseWriter, r *http.Request) {
 	if req.BuildRoleArn == nil {
 		failures = append(failures, "Value null at 'buildRoleArn' failed to satisfy constraint: Member must not be null")
 	}
+	archs, archFailures := req.architectures()
+	failures = append(failures, archFailures...)
 	if len(failures) > 0 {
 		validationError(w, failures)
 		return
@@ -260,14 +319,30 @@ func (h *handlers) update(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	h.svc.Update(img, Spec{
-		BaseImageArn: *req.BaseImageArn,
-		BuildRoleArn: *req.BuildRoleArn,
-		CodeURI:      req.CodeArtifact.URI,
-		Description:  req.Description,
-		MemoryMiB:    memory,
+	snap, err := h.svc.Update(img, Spec{
+		BaseImageArn:     *req.BaseImageArn,
+		BuildRoleArn:     *req.BuildRoleArn,
+		CodeURI:          req.CodeArtifact.URI,
+		Description:      req.Description,
+		MemoryMiB:        memory,
+		CPUArchitectures: archs,
 	})
-	api.WriteJSON(w, http.StatusOK, detail(img))
+	switch err {
+	case nil:
+	case ErrImageDeleting:
+		// UNRECORDED: update-deleting-image — extrapolate
+		// An update to an image already draining was never recorded. It is
+		// refused in the form recorded for a delete the image's state does
+		// not allow, naming the operation that was asked for.
+		badRequest(w, "Cannot update MicroVM image in its current state: "+StateDeleting)
+		return
+	case ErrSnapshotQuota:
+		limits.WriteSnapshotThrottle(w, 5)
+		return
+	default:
+		panic("images: unexpected update error: " + err.Error())
+	}
+	api.WriteJSON(w, http.StatusOK, detail(snap))
 }
 
 func (h *handlers) delete(w http.ResponseWriter, r *http.Request) {
@@ -275,27 +350,31 @@ func (h *handlers) delete(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if h.vms.HasRunningVMs(region, imageARN(region, img.Name)) {
+	arn := imageARN(region, img.Name)
+	state, err := h.svc.Delete(img, func() bool { return h.vms.HasRunningVMs(region, arn) })
+	switch err {
+	case nil:
+	case ErrImageInUse:
 		badRequest(w, "Cannot delete microvm image with running microvms.")
 		return
-	}
-	if img.Building() {
-		badRequest(w, "Cannot delete MicroVM image in its current state: "+img.State)
+	default:
+		badRequest(w, "Cannot delete MicroVM image in its current state: "+state)
 		return
 	}
-	h.svc.Delete(img)
 	api.WriteJSON(w, http.StatusOK, map[string]any{
 		"imageIdentifier": imageARN(region, img.Name),
 		"state":           StateDeleting,
 	})
 }
 
-// lookupVersion resolves an image and one of its versions. A missing image
+// lookupVersion resolves an image and one of its versions. It returns the
+// live image, for the Service's methods, and a snapshot of it with the
+// version taken from that snapshot, for rendering. A missing image
 // reports the version-flavoured message rather than the image one — recorded:
 // the version endpoints answer in terms of the version regardless of which
 // half was actually absent, so this cannot delegate its miss to lookup.
-func (h *handlers) lookupVersion(w http.ResponseWriter, r *http.Request) (*Image, *Version, string, bool) {
-	region := api.RegionFromRequest(r)
+func (h *handlers) lookupVersion(w http.ResponseWriter, r *http.Request) (live, snap *Image, v *Version, region string, ok bool) {
+	region = api.RegionFromRequest(r)
 	identifier := r.PathValue("imageIdentifier")
 	version := r.PathValue("imageVersion")
 
@@ -304,21 +383,29 @@ func (h *handlers) lookupVersion(w http.ResponseWriter, r *http.Request) (*Image
 			imageRef, version))
 	}
 
-	img, ok := h.svc.Get(region, identifier)
+	live, ok = h.svc.Get(region, identifier)
 	if !ok {
 		notFoundVersion(identifier)
-		return nil, nil, region, false
+		return nil, nil, nil, region, false
 	}
-	v, ok := img.Version(version)
+	snap = h.svc.Snapshot(live)
+	v, ok = snap.Version(version)
 	if !ok {
-		notFoundVersion(imageARN(region, img.Name))
-		return nil, nil, region, false
+		notFoundVersion(imageARN(region, snap.Name))
+		return nil, nil, nil, region, false
 	}
-	return img, v, region, true
+	return live, snap, v, region, true
+}
+
+// versionGone answers a version that a concurrent delete removed between the
+// lookup and the change, exactly as lookupVersion answers one never there.
+func versionGone(w http.ResponseWriter, region string, img *Image, version string) {
+	notFound(w, fmt.Sprintf("MicroVMImage not found for MicroVMImage: %s, Version: %s",
+		imageARN(region, img.Name), version))
 }
 
 func (h *handlers) getVersion(w http.ResponseWriter, r *http.Request) {
-	img, v, _, ok := h.lookupVersion(w, r)
+	_, img, v, _, ok := h.lookupVersion(w, r)
 	if !ok {
 		return
 	}
@@ -326,10 +413,11 @@ func (h *handlers) getVersion(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handlers) listVersions(w http.ResponseWriter, r *http.Request) {
-	img, _, ok := h.lookup(w, r)
+	live, _, ok := h.lookup(w, r)
 	if !ok {
 		return
 	}
+	img := h.svc.Snapshot(live)
 	items := make([]any, 0, len(img.Versions))
 	for _, v := range img.Versions {
 		items = append(items, versionDetail(img, v))
@@ -338,17 +426,20 @@ func (h *handlers) listVersions(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handlers) updateVersion(w http.ResponseWriter, r *http.Request) {
-	img, v, _, ok := h.lookupVersion(w, r)
+	live, snap, v, region, ok := h.lookupVersion(w, r)
 	if !ok {
 		return
 	}
 	// A PATCH while the image is mid-update is a 409, recorded, and it is a
 	// ConflictException rather than the ValidationException the terminal-VM
 	// case returns.
-	if img.State == StateUpdating {
+	conflict := func() {
 		api.WriteError(w, http.StatusConflict, "ConflictException", map[string]any{
 			"message": "MicroVM Image is already in state: " + StateUpdating,
 		})
+	}
+	if snap.State == StateUpdating {
+		conflict()
 		return
 	}
 	var req struct {
@@ -365,31 +456,56 @@ func (h *handlers) updateVersion(w http.ResponseWriter, r *http.Request) {
 				*req.Status))
 			return
 		}
-		v.Status = *req.Status
-		v.UpdatedAt = h.svc.clock.Now()
 	}
-	api.WriteJSON(w, http.StatusOK, versionDetail(img, v))
+	img, updated, err := h.svc.SetVersionStatus(live, v.Version, req.Status)
+	switch err {
+	case nil:
+	case ErrImageUpdating:
+		conflict()
+		return
+	case ErrVersionNotFound:
+		versionGone(w, region, snap, v.Version)
+		return
+	default:
+		panic("images: unexpected version status error: " + err.Error())
+	}
+	api.WriteJSON(w, http.StatusOK, versionDetail(img, updated))
 }
 
 func (h *handlers) deleteVersion(w http.ResponseWriter, r *http.Request) {
-	img, v, region, ok := h.lookupVersion(w, r)
+	live, snap, v, region, ok := h.lookupVersion(w, r)
 	if !ok {
 		return
 	}
-	if v.State == BuildPending || v.State == BuildInProgress {
-		badRequest(w, "Cannot delete MicroVM image in its current state: "+v.State)
+	arn := imageARN(region, snap.Name)
+	inUse := func() bool { return h.vms.HasRunningVMsOn(region, arn, v.Version) }
+	switch state, err := h.svc.DeleteVersion(live, v.Version, inUse); err {
+	case nil:
+	case ErrImageInUse:
+		// UNRECORDED: version-delete-running-vms — reuse-recorded
+		// Deleting a version VMs still run was never recorded. It is refused
+		// with the recorded image-delete message, for the same reason: the
+		// VMs would outlive what they run.
+		badRequest(w, "Cannot delete microvm image with running microvms.")
 		return
+	case ErrImageBuilding:
+		badRequest(w, "Cannot delete MicroVM image in its current state: "+state)
+		return
+	case ErrVersionNotFound:
+		versionGone(w, region, snap, v.Version)
+		return
+	default:
+		panic("images: unexpected version delete error: " + err.Error())
 	}
-	h.svc.DeleteVersion(img, v)
 	api.WriteJSON(w, http.StatusOK, map[string]any{
-		"imageIdentifier": imageARN(region, img.Name),
+		"imageIdentifier": imageARN(region, snap.Name),
 		"imageVersion":    v.Version,
 		"state":           StateDeleting,
 	})
 }
 
 func (h *handlers) listBuilds(w http.ResponseWriter, r *http.Request) {
-	img, v, _, ok := h.lookupVersion(w, r)
+	_, img, v, _, ok := h.lookupVersion(w, r)
 	if !ok {
 		return
 	}
@@ -401,7 +517,7 @@ func (h *handlers) listBuilds(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handlers) getBuild(w http.ResponseWriter, r *http.Request) {
-	img, v, _, ok := h.lookupVersion(w, r)
+	_, img, v, _, ok := h.lookupVersion(w, r)
 	if !ok {
 		return
 	}

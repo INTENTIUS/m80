@@ -1,8 +1,6 @@
 name: CI
 
 on:
-  push:
-    branches: [main]
   pull_request:
   merge_group:
 
@@ -16,9 +14,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@v7
         with:
-          go-version: "1.25"
+          go-version-file: go.mod
           cache: true
 
       - name: Build
@@ -45,7 +43,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
@@ -65,9 +63,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@v7
         with:
-          go-version: "1.25"
+          go-version-file: go.mod
           cache: true
 
       - name: Build and start m80
@@ -111,11 +109,22 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@v7
         with:
-          go-version: "1.25"
+          go-version-file: go.mod
           cache: true
       - run: ./scripts/docs-consistency.sh
+
+  # KubeMicroVM's release gate runs uat/ from main against an older m80
+  # image, so what it relies on there is an interface (uat/README.md). No
+  # cluster: the scripts run against stubbed tools, and the default flags
+  # against the oldest image that gate pins.
+  uat-interface:
+    name: uat/ interface
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: ./uat/test_interface.sh
 
   # Someone arriving at the docs has a docker daemon and the AWS CLI and
   # nothing else. This runs the quick start verbatim against the image the

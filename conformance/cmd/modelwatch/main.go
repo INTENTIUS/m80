@@ -39,6 +39,18 @@ type inventory struct {
 	Generated   string        `json:"generated"`
 	SigningName string        `json:"signingName"`
 	Operations  []inventoryOp `json:"operations"`
+	// Shapes is the data model the operations exchange, keyed by service id
+	// and then shape name: structures with their members and required
+	// members, and string shapes with their enum values.
+	Shapes map[string]map[string]shape `json:"shapes,omitempty"`
+}
+
+// shape is the part of a service-2 shape the watch compares. Members maps a
+// member name to the shape it targets; Required and Enum are sorted.
+type shape struct {
+	Members  map[string]string `json:"members,omitempty"`
+	Required []string          `json:"required,omitempty"`
+	Enum     []string          `json:"enum,omitempty"`
 }
 
 // serviceModel is the classic AWS service-2.json shape.
@@ -47,6 +59,13 @@ type serviceModel struct {
 		ServiceID   string `json:"serviceId"`
 		SigningName string `json:"signingName"`
 	} `json:"metadata"`
+	Shapes map[string]struct {
+		Members map[string]struct {
+			Shape string `json:"shape"`
+		} `json:"members"`
+		Required []string `json:"required"`
+		Enum     []string `json:"enum"`
+	} `json:"shapes"`
 	Operations map[string]struct {
 		Name string `json:"name"`
 		HTTP struct {
@@ -58,6 +77,113 @@ type serviceModel struct {
 			Shape string `json:"shape"`
 		} `json:"errors"`
 	} `json:"operations"`
+}
+
+// shapesFromServiceModel extracts every structure and enum shape. Shapes with
+// neither members nor an enum (plain strings, lists, numbers) carry nothing
+// the watch compares and are left out.
+func shapesFromServiceModel(raw []byte) (map[string]shape, error) {
+	var m serviceModel
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return nil, err
+	}
+	out := map[string]shape{}
+	for name, sh := range m.Shapes {
+		if len(sh.Members) == 0 && len(sh.Enum) == 0 {
+			continue
+		}
+		s := shape{}
+		if len(sh.Members) > 0 {
+			s.Members = map[string]string{}
+			for k, v := range sh.Members {
+				s.Members[k] = v.Shape
+			}
+		}
+		s.Required = append([]string(nil), sh.Required...)
+		s.Enum = append([]string(nil), sh.Enum...)
+		sort.Strings(s.Required)
+		sort.Strings(s.Enum)
+		if len(s.Required) == 0 {
+			s.Required = nil
+		}
+		if len(s.Enum) == 0 {
+			s.Enum = nil
+		}
+		out[name] = s
+	}
+	return out, nil
+}
+
+// diffShapes reports drift between the expected and upstream shapes of one
+// service, as sorted lines.
+func diffShapes(service string, have, up map[string]shape) []string {
+	var d []string
+	for name, u := range up {
+		h, ok := have[name]
+		if !ok {
+			d = append(d, fmt.Sprintf("SHAPE-ADDED   %s/%s — not in inventory", service, name))
+			continue
+		}
+		for _, k := range sortedKeys(u.Members) {
+			t := u.Members[k]
+			ht, ok := h.Members[k]
+			switch {
+			case !ok:
+				d = append(d, fmt.Sprintf("MEMBER-ADDED   %s/%s.%s (%s)", service, name, k, t))
+			case ht != t:
+				d = append(d, fmt.Sprintf("MEMBER-TYPE    %s/%s.%s: inventory %s, model %s", service, name, k, ht, t))
+			}
+		}
+		for _, k := range sortedKeys(h.Members) {
+			if _, ok := u.Members[k]; !ok {
+				d = append(d, fmt.Sprintf("MEMBER-REMOVED %s/%s.%s", service, name, k))
+			}
+		}
+		if !sameStrings(h.Required, u.Required) {
+			d = append(d, fmt.Sprintf("REQUIRED       %s/%s: inventory %v, model %v", service, name, h.Required, u.Required))
+		}
+		for _, v := range u.Enum {
+			if !contains(h.Enum, v) {
+				d = append(d, fmt.Sprintf("ENUM-ADDED     %s/%s: %s", service, name, v))
+			}
+		}
+		for _, v := range h.Enum {
+			if !contains(u.Enum, v) {
+				d = append(d, fmt.Sprintf("ENUM-REMOVED   %s/%s: %s", service, name, v))
+			}
+		}
+	}
+	for name := range have {
+		if _, ok := up[name]; !ok {
+			d = append(d, fmt.Sprintf("SHAPE-REMOVED %s/%s — in inventory, absent upstream", service, name))
+		}
+	}
+	sort.Strings(d)
+	return d
+}
+
+func serviceID(raw []byte) string {
+	var m serviceModel
+	_ = json.Unmarshal(raw, &m)
+	return m.Metadata.ServiceID
+}
+
+func sortedKeys(m map[string]string) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func contains(list []string, v string) bool {
+	for _, x := range list {
+		if x == v {
+			return true
+		}
+	}
+	return false
 }
 
 // smithyModel is the aws-sdk-go-v2 aws-models shape, used for cross-check only.
@@ -155,15 +281,16 @@ func sameStrings(a, b []string) bool {
 
 func main() {
 	microvmsURL := flag.String("microvms-model",
-		"https://raw.githubusercontent.com/codriverlabs/KubeMicroVM/main/operator-aws-client/src/main/resources/codegen-resources/service-2.json",
+		"https://raw.githubusercontent.com/codriverlabs/KubeMicroVM/main/docs/reference/aws-api-schema/lambda-microvms/service-2.json",
 		"Lambda Microvms service-2 model (URL or path)")
 	coreURL := flag.String("core-model",
-		"https://raw.githubusercontent.com/codriverlabs/KubeMicroVM/main/operator-aws-client-core/src/main/resources/codegen-resources/service-2.json",
+		"https://raw.githubusercontent.com/codriverlabs/KubeMicroVM/main/docs/reference/aws-api-schema/lambda-core/service-2.json",
 		"Lambda Core service-2 model (URL or path)")
 	sdkURL := flag.String("sdk-model",
 		"https://raw.githubusercontent.com/aws/aws-sdk-go-v2/main/codegen/sdk-codegen/aws-models/lambda-microvms.json",
 		"aws-sdk-go-v2 Smithy model for the cross-check; empty to skip")
 	invPath := flag.String("inventory", "conformance/inventory.json", "committed inventory to check")
+	update := flag.Bool("update", false, "rewrite the inventory's shapes from the upstream models instead of checking")
 	flag.Parse()
 
 	raw, err := os.ReadFile(*invPath)
@@ -183,6 +310,8 @@ func main() {
 	}
 
 	upstream := map[string]inventoryOp{}
+	upShapes := map[string]map[string]shape{}
+	var drift []string
 	for _, src := range []string{*microvmsURL, *coreURL} {
 		body, err := fetch(src)
 		if err != nil {
@@ -194,15 +323,48 @@ func main() {
 			fmt.Fprintf(os.Stderr, "parse %s: %v\n", src, err)
 			os.Exit(2)
 		}
+		shapes, err := shapesFromServiceModel(body)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "parse %s: %v\n", src, err)
+			os.Exit(2)
+		}
+		upShapes[serviceID(body)] = shapes
 		if signing != inv.SigningName {
-			fmt.Printf("DRIFT signingName: inventory %q, model %q\n", inv.SigningName, signing)
+			drift = append(drift, fmt.Sprintf("SIGNING-NAME inventory %q, model %q", inv.SigningName, signing))
 		}
 		for k, v := range ops {
 			upstream[k] = v
 		}
 	}
 
-	var drift []string
+	if *update {
+		inv.Shapes = upShapes
+		out, err := json.MarshalIndent(inv, "", "  ")
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "update:", err)
+			os.Exit(2)
+		}
+		if err := os.WriteFile(*invPath, append(out, '\n'), 0o644); err != nil {
+			fmt.Fprintln(os.Stderr, "update:", err)
+			os.Exit(2)
+		}
+		fmt.Printf("wrote shapes for %d service(s) to %s\n", len(upShapes), *invPath)
+		return
+	}
+
+	if len(inv.Shapes) == 0 {
+		fmt.Fprintln(os.Stderr, "inventory has no shapes; run with -update")
+		os.Exit(2)
+	}
+	for svc, up := range upShapes {
+		drift = append(drift, diffShapes(svc, inv.Shapes[svc], up)...)
+	}
+	for svc := range inv.Shapes {
+		if _, ok := upShapes[svc]; !ok {
+			drift = append(drift, fmt.Sprintf("SHAPE-REMOVED service %s — in inventory, absent upstream", svc))
+		}
+	}
+
 	for name, up := range upstream {
 		cur, ok := have[name]
 		if !ok {

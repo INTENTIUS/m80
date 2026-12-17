@@ -54,17 +54,23 @@ func (s *stubVMs) Status(reg, id string) (string, bool, bool) {
 	return s.state, s.autoResume, true
 }
 
-func (s *stubVMs) RecordTraffic(reg, id string) (uint64, bool) {
+func (s *stubVMs) Admit(reg, id string) (uint64, bool) {
 	if s.missing || reg != region || id != vmID {
+		return 0, false
+	}
+	switch s.state {
+	case "RUNNING":
+	case "SUSPENDED":
+		if !s.autoResume {
+			return 0, false
+		}
+		s.woken++
+		s.state = "RUNNING"
+	default:
 		return 0, false
 	}
 	s.marker++
 	return s.marker, true
-}
-
-func (s *stubVMs) Wake(reg, id string) {
-	s.woken++
-	s.state = "RUNNING"
 }
 
 type harness struct {

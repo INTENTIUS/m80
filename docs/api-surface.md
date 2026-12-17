@@ -54,7 +54,7 @@ Facts the models could not state, learned during the fixture-recording runs.
 | Delete refused mid-build | Deleting an image whose first build is still running gets `400 {"message":"Cannot delete MicroVM image in its current state: …"}` |
 | Create response is richer than the models | Live `CreateMicrovmImage` returns `id`, `buildPhaseOverrides`, `roleConfiguration` — fields absent from both the vendored and SDK models |
 | `UpdateMicrovmImage` (PUT) is full-replace | Omitting `baseImageArn`/`codeArtifact` gets per-member validation errors; the PUT body must carry the full required representation, not a patch |
-| `idlePolicy.autoResumeEnabled` is required | Whenever `idlePolicy` is present on `RunMicrovm` — the model marks no member of `IdlePolicy` required |
+| `idlePolicy.autoResumeEnabled` is required | Whenever `idlePolicy` is present on `RunMicrovm`. The model marks all three members of `IdlePolicy` required, and the live service also refuses a policy missing `maxIdleDurationSeconds` or `suspendedDurationSeconds`, naming each in one `N validation errors detected` message. `idlePolicy` itself is optional |
 | `SHELL_INGRESS` connectors exist | Shell auth tokens require "SHELL_INGRESS network connector to be configured on the MicroVM" — a connector type entirely absent from the model's `NetworkConnectorType` enum (`VPC_EGRESS` only). The suite records the without-ingress 400 as truth, and no request exists that would make the operation succeed |
 | `AssociatedComputeResourceTypes` is required | For VPC_EGRESS connectors — the model marks it optional. chant's `MicrovmApp` already emits it |
 | `NetworkProtocol` is required | Also for VPC_EGRESS connectors, also modeled optional — "cannot be null or empty". `MicrovmApp` emits it too |

@@ -10,19 +10,19 @@ import (
 	"strings"
 
 	"github.com/intentius/m80/internal/api"
-	"github.com/intentius/m80/internal/limits"
 )
 
-// ImageResolver is what vms needs from images: does this image exist, and
-// which version would a VM run. An interface so the two packages do not
-// depend on each other's internals.
+// ImageResolver is what vms needs from images. An interface so the two
+// packages do not depend on each other's internals.
 type ImageResolver interface {
-	// ResolveRunnable returns the image ARN and the version a VM would run,
-	// or false when the image is unknown or has nothing runnable.
-	ResolveRunnable(region, identifier string) (arn string, version string, ok bool)
-	// MemoryMiB reports what a VM off this image allocates, for the account
-	// memory ceiling.
-	MemoryMiB(region, identifier string) int
+	// RunOn resolves the image and the version a VM would run — the newest
+	// built one when version is empty — and calls launch with them while
+	// the image cannot change, so it cannot start deleting between the
+	// resolution and the VM being published. imageFound is false when the
+	// image is unknown, deleting or has nothing built; versionFound is false
+	// when a named version is not there to run. launch runs only when both
+	// are true.
+	RunOn(region, identifier, version string, launch func(arn, version string, memoryMiB int)) (imageFound, versionFound bool)
 }
 
 // Quota is the account ceiling RunMicrovm is checked against. The recording
@@ -61,75 +61,6 @@ func decode(r *http.Request, into any) error {
 		return err
 	}
 	return json.Unmarshal(raw, into)
-}
-
-func (h *handlers) run(w http.ResponseWriter, r *http.Request) {
-	region := api.RegionFromRequest(r)
-	var req struct {
-		ImageIdentifier *string `json:"imageIdentifier"`
-		IdlePolicy      *struct {
-			AutoResumeEnabled        *bool `json:"autoResumeEnabled"`
-			MaxIdleDurationSeconds   *int  `json:"maxIdleDurationSeconds"`
-			SuspendedDurationSeconds *int  `json:"suspendedDurationSeconds"`
-		} `json:"idlePolicy"`
-	}
-	if err := decode(r, &req); err != nil {
-		api.WriteError(w, http.StatusBadRequest, "ValidationException",
-			map[string]any{"message": "Invalid request body"})
-		return
-	}
-	if req.ImageIdentifier == nil {
-		api.WriteError(w, http.StatusBadRequest, "ValidationException", map[string]any{
-			"message": "1 validation error detected: Value null at 'imageIdentifier' failed to satisfy constraint: Member must not be null",
-		})
-		return
-	}
-
-	var idle *IdlePolicy
-	if req.IdlePolicy != nil {
-		// autoResumeEnabled is required whenever idlePolicy is present at
-		// all — recorded, and the model marks no member of it required.
-		if req.IdlePolicy.AutoResumeEnabled == nil {
-			api.WriteError(w, http.StatusBadRequest, "ValidationException", map[string]any{
-				"message": "1 validation error detected: Value null at 'idlePolicy.autoResumeEnabled' failed to satisfy constraint: Member must not be null",
-			})
-			return
-		}
-		idle = &IdlePolicy{
-			AutoResumeEnabled:        *req.IdlePolicy.AutoResumeEnabled,
-			MaxIdleDurationSeconds:   req.IdlePolicy.MaxIdleDurationSeconds,
-			SuspendedDurationSeconds: req.IdlePolicy.SuspendedDurationSeconds,
-		}
-	}
-
-	arn, version, ok := h.images.ResolveRunnable(region, *req.ImageIdentifier)
-	if !ok {
-		// Recorded: RunMicrovm reports the missing *version*, not the missing
-		// image, even when the image itself does not exist. It reads as the
-		// service resolving an image to a runnable version and failing at the
-		// second step regardless of which one was really absent.
-		api.WriteError(w, http.StatusNotFound, "ResourceNotFoundException", map[string]any{
-			"message":      "No active version found for MicroVM image " + *req.ImageIdentifier,
-			"resourceId":   nil,
-			"resourceType": nil,
-		})
-		return
-	}
-
-	// The account ceiling, checked after the image resolves so a run against
-	// a missing image still reports the missing image.
-	if h.quota != nil {
-		want := h.images.MemoryMiB(region, *req.ImageIdentifier)
-		allocated, live := h.svc.Allocated(region)
-		if !h.quota.AllowMemory(allocated, want) || !h.quota.AllowMicrovm(live) {
-			limits.ExplainQuota(Log, allocated, want, h.quota.CeilingMiB())
-			limits.WriteQuotaExceeded(w, "")
-			return
-		}
-	}
-
-	vm := h.svc.Run(region, arn, version, h.images.MemoryMiB(region, *req.ImageIdentifier), idle)
-	api.WriteJSON(w, http.StatusOK, detail(h.svc.Snapshot(vm)))
 }
 
 func (h *handlers) lookup(w http.ResponseWriter, r *http.Request) (*VM, bool) {
@@ -175,13 +106,19 @@ func (h *handlers) mutable(w http.ResponseWriter, r *http.Request) (*VM, bool) {
 	if !ok {
 		return nil, false
 	}
-	if snap := h.svc.Snapshot(vm); snap.Terminal() {
-		api.WriteError(w, http.StatusBadRequest, "ValidationException", map[string]any{
-			"message": "The MicroVM " + vm.ID + " has been terminated and its state cannot be changed.",
-		})
-		return nil, false
-	}
 	return vm, true
+}
+
+// refuseTerminated answers the recorded 400 when Suspend or Resume found the
+// VM terminated, which they check under the same lock as the change.
+func refuseTerminated(w http.ResponseWriter, vm *VM, err error) bool {
+	if err == nil {
+		return false
+	}
+	api.WriteError(w, http.StatusBadRequest, "ValidationException", map[string]any{
+		"message": "The MicroVM " + vm.ID + " has been terminated and its state cannot be changed.",
+	})
+	return true
 }
 
 // Recorded: 200 with an empty object, not the VM. All three mutations answer
@@ -195,7 +132,9 @@ func (h *handlers) suspend(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	h.svc.Suspend(vm)
+	if refuseTerminated(w, vm, h.svc.Suspend(vm)) {
+		return
+	}
 	writeAccepted(w)
 }
 
@@ -204,7 +143,9 @@ func (h *handlers) resume(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	h.svc.Resume(vm)
+	if refuseTerminated(w, vm, h.svc.Resume(vm)) {
+		return
+	}
 	writeAccepted(w)
 }
 
@@ -234,14 +175,14 @@ func (h *handlers) terminate(w http.ResponseWriter, r *http.Request) {
 // response would be an invented member on the wire.
 func detail(vm VM) map[string]any {
 	body := map[string]any{
-		"egressNetworkConnectors":  []any{managedConnector(vm.Region, "INTERNET_EGRESS")},
+		"egressNetworkConnectors":  connectorsOr(vm.Egress, managedConnector(vm.Region, "INTERNET_EGRESS")),
 		"endpoint":                 vm.Endpoint,
-		"executionRoleArn":         nil,
+		"executionRoleArn":         strOrNil(vm.ExecutionRoleArn),
 		"idlePolicy":               idleOrNil(vm.IdlePolicy),
 		"imageArn":                 vm.ImageArn,
 		"imageVersion":             vm.ImageVersion,
-		"ingressNetworkConnectors": []any{managedConnector(vm.Region, "HTTP_INGRESS")},
-		"maximumDurationInSeconds": MaximumDurationSeconds,
+		"ingressNetworkConnectors": connectorsOr(vm.Ingress, managedConnector(vm.Region, "HTTP_INGRESS")),
+		"maximumDurationInSeconds": vm.MaximumDurationSeconds,
 		"microvmId":                vm.ID,
 		"startedAt":                epoch(vm.StartedAt),
 		"state":                    vm.State,
@@ -252,7 +193,32 @@ func detail(vm VM) map[string]any {
 	if vm.TerminatedAt != nil {
 		body["terminatedAt"] = epoch(*vm.TerminatedAt)
 	}
+	// No recorded response carries kmsKeyIdentifier, and none of those runs
+	// sent one, so it appears only on a VM that was given one.
+	if vm.KmsKeyIdentifier != nil {
+		body["kmsKeyIdentifier"] = *vm.KmsKeyIdentifier
+	}
 	return body
+}
+
+// connectorsOr is the connectors a VM was run with, or the managed default
+// every recorded VM run without any reports.
+//
+// UNRECORDED: run-request-echo — follow-the-model
+// Connectors, executionRoleArn, kmsKeyIdentifier and maximumDurationInSeconds
+// come back as the request sent them: the response members are the model's
+// record of what the VM was run with. Whether the service adds its managed
+// default beside connectors the caller named was never recorded, so it does
+// not; the default appears only when the caller named none.
+func connectorsOr(given []string, managed string) []any {
+	if len(given) == 0 {
+		return []any{managed}
+	}
+	out := make([]any, len(given))
+	for i, c := range given {
+		out[i] = c
+	}
+	return out
 }
 
 // listItem is a summary: five members, not the full detail.

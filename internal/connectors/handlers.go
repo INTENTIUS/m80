@@ -3,12 +3,16 @@ package connectors
 import (
 	"encoding/json"
 	"io"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
 
 	"github.com/intentius/m80/internal/api"
 )
+
+// Log, when set, receives the diagnostic for deleting a connector in use.
+var Log *slog.Logger
 
 func Register(srv *api.Server, svc *Service) {
 	h := &handlers{svc: svc}
@@ -81,15 +85,19 @@ func invalidParameter(w http.ResponseWriter, message string) {
 		map[string]any{"message": message})
 }
 
+func notFoundARN(region, identifier string) string {
+	if strings.HasPrefix(identifier, "arn:") {
+		return identifier
+	}
+	return "arn:aws:lambda:" + region + ":" + AccountID + ":network-connector:" + identifier
+}
+
 // notFound answers with a capital Message, matching Lambda Core's PascalCase
 // member style rather than the lowercase message Lambda Microvms uses, and
 // echoes the ARN the service built from whatever identifier arrived rather
 // than the identifier itself. Both recorded.
 func notFound(w http.ResponseWriter, region, identifier string) {
-	arn := identifier
-	if !strings.HasPrefix(arn, "arn:") {
-		arn = "arn:aws:lambda:" + region + ":" + AccountID + ":network-connector:" + identifier
-	}
+	arn := notFoundARN(region, identifier)
 	api.WriteError(w, http.StatusNotFound, "ResourceNotFoundException", map[string]any{
 		"Message": "Network connector not found for: " + arn,
 	})
@@ -236,18 +244,13 @@ func (h *handlers) create(w http.ResponseWriter, r *http.Request) {
 
 	// ClientToken is an idempotency token: the model says a retry with the
 	// same one returns the existing connector rather than a duplicate.
-	if existing, found := h.svc.ByName(region, *req.Name); found {
-		if existing.ClientToken == *req.ClientToken {
-			api.WriteJSON(w, http.StatusAccepted, base(h.svc.Snapshot(existing)))
-			return
-		}
+	conn, err := h.svc.Create(region, AccountID, *req.Name, role, *req.ClientToken, cfg)
+	if err == ErrNameTaken {
 		api.WriteError(w, http.StatusConflict, "ResourceConflictException", map[string]any{
 			"message": "Network connector " + *req.Name + " already exists",
 		})
 		return
 	}
-
-	conn := h.svc.Create(region, AccountID, *req.Name, role, *req.ClientToken, cfg)
 	api.WriteJSON(w, http.StatusAccepted, base(h.svc.Snapshot(conn)))
 }
 
@@ -298,13 +301,12 @@ func (h *handlers) update(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if snap := h.svc.Snapshot(conn); snap.State == StateDeleting {
+	if err := h.svc.Update(conn, &cfg, role); err == ErrDeleting {
 		api.WriteError(w, http.StatusConflict, "ResourceConflictException", map[string]any{
-			"message": "Network connector " + snap.ID + " is being deleted and cannot be updated",
+			"message": "Network connector " + h.svc.Snapshot(conn).ID + " is being deleted and cannot be updated",
 		})
 		return
 	}
-	h.svc.Update(conn, &cfg, role)
 	api.WriteJSON(w, http.StatusAccepted, updated(h.svc.Snapshot(conn)))
 }
 
@@ -313,12 +315,14 @@ func (h *handlers) delete(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	snap := h.svc.Snapshot(conn)
-	if h.svc.InUse(snap.Region, snap.ID) {
-		api.WriteError(w, http.StatusConflict, "ResourceConflictException", map[string]any{
-			"message": "Cannot delete network connector while it is in use",
-		})
-		return
+	// UNRECORDED: connector-delete-in-use — follow-the-model
+	// A connector a VM still uses is deleted anyway. The model's documentation
+	// for DeleteNetworkConnector says to make sure nothing uses one first,
+	// "as they will lose VPC egress connectivity immediately": the service
+	// does not refuse. The diagnostic log is m80's own, and says which.
+	if snap := h.svc.Snapshot(conn); h.svc.InUse(snap.Region, snap.ID) && Log != nil {
+		Log.Warn("deleting a network connector a running MicroVM still uses; the service does not refuse this, and the VM loses its VPC egress",
+			"connector", snap.ID, "region", snap.Region)
 	}
 	h.svc.Delete(conn)
 	api.WriteJSON(w, http.StatusAccepted, base(h.svc.Snapshot(conn)))

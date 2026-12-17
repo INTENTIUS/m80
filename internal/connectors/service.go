@@ -3,6 +3,7 @@ package connectors
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"strings"
 	"sync"
 	"time"
@@ -18,6 +19,10 @@ type Service struct {
 	// Transition is one hop of the connector state machine: PENDING to
 	// ACTIVE, DELETING to gone.
 	Transition time.Duration
+
+	// Users, when set, is asked whether a VM still uses a connector. Set once
+	// at startup, before any request.
+	Users Users
 
 	mu sync.Mutex
 	// failNext arms the injection lever, keyed by connector name so one
@@ -47,9 +52,7 @@ func (s *Service) FailNext(name, reasonCode string) {
 	s.failNext[name] = reasonCode
 }
 
-func (s *Service) takeFailFlag(name string) (string, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+func (s *Service) takeFailFlagLocked(name string) (string, bool) {
 	code, ok := s.failNext[name]
 	if ok {
 		delete(s.failNext, name)
@@ -126,7 +129,21 @@ func (s *Service) Snapshots(region string) []Connector {
 
 // Create makes a connector in PENDING and schedules it to ACTIVE, or to
 // FAILED when the injection lever is armed for its name.
-func (s *Service) Create(region, account, name, operatorRole, clientToken string, cfg VpcEgress) *Connector {
+//
+// The name check and the publish happen under one acquisition of the lock:
+// checked first and created after, concurrent creates of one name each
+// passed the check and made duplicates. A connector of the same name and the
+// same ClientToken is a retry, and is returned as it is; another token is
+// ErrNameTaken.
+func (s *Service) Create(region, account, name, operatorRole, clientToken string, cfg VpcEgress) (*Connector, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if existing, found := s.ByName(region, name); found {
+		if existing.ClientToken == clientToken {
+			return existing, nil
+		}
+		return nil, ErrNameTaken
+	}
 	id := "nc-" + newUUID()
 	conn := &Connector{
 		ID:           id,
@@ -141,7 +158,7 @@ func (s *Service) Create(region, account, name, operatorRole, clientToken string
 	}
 	s.collection(region).Put(id, conn)
 
-	code, injected := s.takeFailFlag(name)
+	code, injected := s.takeFailFlagLocked(name)
 	s.clock.After(s.Transition, func() {
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -163,8 +180,14 @@ func (s *Service) Create(region, account, name, operatorRole, clientToken string
 		reason := "Initial creation"
 		conn.StateReason = &reason
 	})
-	return conn
+	return conn, nil
 }
+
+// Refusals from the locked methods. The handler maps each to its answer.
+var (
+	ErrNameTaken = errors.New("network connector name taken")
+	ErrDeleting  = errors.New("network connector is deleting")
+)
 
 // Update replaces the configuration. The model says the update carries the
 // full VpcEgressConfiguration and replaces what was there, so this is not a
@@ -177,9 +200,15 @@ func (s *Service) Create(region, account, name, operatorRole, clientToken string
 // reports it the same way when the incoming configuration equals the stored
 // one, and reports a plain success otherwise — the service's wording for a
 // real change was never recorded, so the alternative is inventing one.
-func (s *Service) Update(conn *Connector, cfg *VpcEgress, operatorRole string) {
+//
+// A connector already DELETING is refused with ErrDeleting, checked under the
+// same lock as the change.
+func (s *Service) Update(conn *Connector, cfg *VpcEgress, operatorRole string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if conn.State == StateDeleting {
+		return ErrDeleting
+	}
 
 	unchanged := cfg == nil || sameConfig(conn.Config, *cfg)
 	if cfg != nil {
@@ -198,6 +227,7 @@ func (s *Service) Update(conn *Connector, cfg *VpcEgress, operatorRole string) {
 		reason = "No configuration changes detected"
 	}
 	conn.LastUpdateStatusReason = &reason
+	return nil
 }
 
 // Delete moves the connector to DELETING and schedules its removal. The
@@ -225,13 +255,42 @@ func (s *Service) Delete(conn *Connector) {
 	})
 }
 
-// InUse reports whether anything is running that references this connector.
-// Nothing does yet: VMs carry managed default connectors, which are
-// service-owned ARNs rather than entries in this collection, so no recorded
-// case has a user connector in use. The hook exists because the recorded
-// image rule — delete refuses while VMs run — is the shape this would take,
-// and #18's UAT is where it would first bite.
-func (s *Service) InUse(region, id string) bool { return false }
+// Users is what connectors needs from vms: whether a VM still uses one of
+// the caller's connectors.
+type Users interface {
+	UsesConnector(region, connectorID string) bool
+}
+
+// InUse reports whether a VM that has not finished terminating was run with
+// this connector. Managed connectors are service-owned ARNs rather than
+// entries in this collection, so only the caller's own ones are counted.
+func (s *Service) InUse(region, id string) bool {
+	return s.Users != nil && s.Users.UsesConnector(region, id)
+}
+
+// ResolveConnector implements the vms package's ConnectorResolver: the id of
+// the connector this identifier names, by id, name or ARN, as Get resolves.
+//
+// A DELETING connector does not resolve: it is on its way out, and a VM run
+// with it would outlive it.
+func (s *Service) ResolveConnector(region, identifier string) (string, bool) {
+	conn, ok := s.Get(region, identifier)
+	if !ok {
+		return "", false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if conn.State == StateDeleting {
+		return "", false
+	}
+	return conn.ID, true
+}
+
+// ConnectorARN is the ARN the not-found message names: the identifier itself
+// when it is one, else the ARN the service builds around it. Recorded.
+func (s *Service) ConnectorARN(region, identifier string) string {
+	return notFoundARN(region, identifier)
+}
 
 func sameConfig(a, b VpcEgress) bool {
 	return a.NetworkProtocol == b.NetworkProtocol &&
@@ -299,6 +358,14 @@ func copyTags(in map[string]string) map[string]string {
 }
 
 func (s *Service) SetTags(region, arn string, tags map[string]string) bool {
+	return s.UpdateTags(region, arn, func(map[string]string) map[string]string { return tags })
+}
+
+// UpdateTags reads, changes and writes a connector's tags under one
+// acquisition of the lock, so concurrent TagResource calls cannot lose each
+// other's keys. A connector removed between the lookup and the lock reports
+// false, as a miss.
+func (s *Service) UpdateTags(region, arn string, update func(map[string]string) map[string]string) bool {
 	if !strings.Contains(arn, ":network-connector:") {
 		return false
 	}
@@ -308,6 +375,9 @@ func (s *Service) SetTags(region, arn string, tags map[string]string) bool {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	conn.Tags = tags
+	if current, still := s.Get(region, arn); !still || current != conn {
+		return false
+	}
+	conn.Tags = update(copyTags(conn.Tags))
 	return true
 }

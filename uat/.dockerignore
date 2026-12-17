@@ -1,0 +1,3 @@
+# The runner's build context is this directory. The cluster declaration and
+# its node_modules are not part of the image.
+cluster

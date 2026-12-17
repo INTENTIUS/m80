@@ -11,7 +11,9 @@ usage() {
   ./uat/up.sh
 
 Overridable by environment variable: NS, M80_IMAGE,
-CHART_VERSION, REGION, MAX_ACCOUNT_MEMORY_MIB. The cluster's name and
+CHART_VERSION, REGION, MAX_ACCOUNT_MEMORY_MIB. M80_VM_ENDPOINTS=1 also
+serves VM endpoints over HTTPS, for run.sh under the same variable; it
+needs an m80 image that has -vm-tls-addr. The cluster's name and
 shape are declared in uat/cluster/cluster.ts, not overridable here.
 
 Needs docker, k3d, kubectl, helm, node and npm. Uses no AWS account.
@@ -37,7 +39,7 @@ if [ "${CLUSTER}" != "m80-uat" ]; then
     exit 1
 fi
 NS="${NS:-kube-microvm}"
-M80_IMAGE="${M80_IMAGE:-ghcr.io/intentius/m80:v0.4.0}"
+M80_IMAGE="${M80_IMAGE:-ghcr.io/intentius/m80:v0.4.3}"
 CHART_VERSION="${CHART_VERSION:-1.0.12}"
 REGION="${REGION:-us-east-1}"
 # m80 defaults to the account memory ceiling recorded from a fresh AWS account:
@@ -81,6 +83,42 @@ fi
 
 kubectl create namespace "${NS}" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
 
+# m80's flags. KubeMicroVM's release gate runs this script from main against
+# an older m80 image it pins (uat/README.md), and m80 exits on a flag it does
+# not know. So every flag passed by default is one the oldest supported image
+# accepts — uat/test_interface.sh checks it — and a newer flag is passed only
+# when a variable that is off by default asks for it.
+m80_args=(-addr :4290 -build-delay 500ms -max-account-memory-mib "${MAX_ACCOUNT_MEMORY_MIB}" -serve-sts)
+container_ports="[{ containerPort: 4290 }]"
+node_ports="[{ port: 4290, targetPort: 4290, nodePort: 30429 }]"
+stub_mount=""
+stub_volume=""
+
+# M80_VM_ENDPOINTS=1 makes VM endpoints reachable from the Robot runner as the
+# service hands them out, https://<uuid>.lambda-microvm.<region>.on.aws/: m80
+# serves HTTPS on 8443 (a NodePort, 30443, for the docker network), and its
+# endpoint stub answers {"status":"ok"}, which the suite's endpoint cases look
+# for. run.sh, under the same variable, gives the runner the DNS that sends
+# those names here. Needs an m80 image that has -vm-tls-addr.
+M80_VM_ENDPOINTS="${M80_VM_ENDPOINTS:-0}"
+if [ "${M80_VM_ENDPOINTS}" = 1 ]; then
+    m80_args+=(-vm-tls-addr :8443 -vm-stub-body /etc/m80-uat/stub-body.json)
+    container_ports="[{ name: http, containerPort: 4290 }, { name: https, containerPort: 8443 }]"
+    node_ports="[{ name: http, port: 4290, targetPort: 4290, nodePort: 30429 }, { name: https, port: 8443, targetPort: 8443, nodePort: 30443 }]"
+    stub_mount="volumeMounts: [{ name: stub, mountPath: /etc/m80-uat }]"
+    stub_volume="volumes: [{ name: stub, configMap: { name: m80-uat-stub } }]"
+    kubectl -n "${NS}" create configmap m80-uat-stub \
+        --from-literal='stub-body.json={"status":"ok"}' --dry-run=client -o yaml \
+        | kubectl apply -f - >/dev/null
+fi
+
+# A YAML flow list of quoted strings, for the container's args.
+yaml_list() {
+    local out="" a
+    for a in "$@"; do out+="${out:+, }\"${a}\""; done
+    printf '[%s]' "${out}"
+}
+
 echo "==> m80 (the MicroVMs API, and sts:GetCallerIdentity for the operator's startup gate)"
 kubectl apply -f - >/dev/null <<YAML
 apiVersion: apps/v1
@@ -95,11 +133,13 @@ spec:
       containers:
         - name: m80
           image: ${M80_IMAGE}
-          args: ["-addr", ":4290", "-build-delay", "500ms", "-max-account-memory-mib", "${MAX_ACCOUNT_MEMORY_MIB}", "-serve-sts"]
-          ports: [{ containerPort: 4290 }]
+          args: $(yaml_list "${m80_args[@]}")
+          ports: ${container_ports}
+          ${stub_mount}
           readinessProbe:
             httpGet: { path: /_m80/health, port: 4290 }
             initialDelaySeconds: 2
+      ${stub_volume}
 ---
 apiVersion: v1
 kind: Service
@@ -118,7 +158,7 @@ metadata: { name: m80-node, namespace: ${NS} }
 spec:
   type: NodePort
   selector: { app: m80 }
-  ports: [{ port: 4290, targetPort: 4290, nodePort: 30429 }]
+  ports: ${node_ports}
 YAML
 kubectl -n "${NS}" rollout status deploy/m80 --timeout=300s
 

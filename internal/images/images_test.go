@@ -24,7 +24,8 @@ const (
 
 type fakeVMs struct{ running bool }
 
-func (f fakeVMs) HasRunningVMs(string, string) bool { return f.running }
+func (f fakeVMs) HasRunningVMs(string, string) bool           { return f.running }
+func (f fakeVMs) HasRunningVMsOn(string, string, string) bool { return f.running }
 
 type harness struct {
 	srv *api.Server
@@ -439,4 +440,43 @@ func itoa(n int) string {
 		n /= 10
 	}
 	return string(b)
+}
+
+// A run may name an older version as long as it built and is not draining.
+func TestResolveRunnableVersion(t *testing.T) {
+	h := newHarness(t, fakeVMs{})
+	arn := h.createImage(t, "img")
+	if _, ok := h.svc.ResolveRunnableVersion(region, arn, "1.0"); ok {
+		t.Fatal("1.0 runnable while still building")
+	}
+	h.clk.Advance(3 * hop)
+	got, ok := h.svc.ResolveRunnableVersion(region, arn, "1.0")
+	if !ok || got != arn {
+		t.Fatalf("1.0 after the build: %q %v", got, ok)
+	}
+
+	body := createBody("img")
+	delete(body, "name")
+	if rec, _ := h.do("PUT", "/2025-09-09/microvm-images/"+arn, body); rec.Code != http.StatusOK {
+		t.Fatalf("update: status %d (%s)", rec.Code, rec.Body.String())
+	}
+	h.clk.Advance(3 * hop)
+	for _, v := range []string{"1.0", "2.0"} {
+		if _, ok := h.svc.ResolveRunnableVersion(region, "img", v); !ok {
+			t.Errorf("%s not runnable after the update built", v)
+		}
+	}
+	if _, ok := h.svc.ResolveRunnableVersion(region, arn, "9.9"); ok {
+		t.Error("9.9 runnable, and the image has no such version")
+	}
+	if _, ok := h.svc.ResolveRunnableVersion(region, "missing", "1.0"); ok {
+		t.Error("a missing image resolved")
+	}
+
+	if rec, _ := h.do("DELETE", "/2025-09-09/microvm-images/"+arn+"/versions/1.0", nil); rec.Code >= 300 {
+		t.Fatalf("delete version: status %d", rec.Code)
+	}
+	if _, ok := h.svc.ResolveRunnableVersion(region, arn, "1.0"); ok {
+		t.Error("a draining version resolved")
+	}
 }

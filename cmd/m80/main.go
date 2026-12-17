@@ -44,6 +44,11 @@ func main() {
 	// serve, so the payload has to be theirs. Empty means m80's default body,
 	// which reports the state marker.
 	stubBody := flag.String("vm-stub-body", "", "file whose contents the per-VM endpoint returns; empty for m80's default")
+	// The service hands out https:// endpoints. Off by default: it is only
+	// useful once something resolves the endpoint hostnames to this process,
+	// which the UAT harness arranges and a plain `docker run` does not.
+	vmTLSAddr := flag.String("vm-tls-addr", "",
+		"also serve over HTTPS on this address, with a self-signed certificate for *.lambda-microvm.<region>.on.aws, so a VM endpoint is reachable as https://<endpoint>/ once its name resolves here; empty for off")
 	// Quotas and throttles. The memory ceiling is recorded and on by default;
 	// throttling was never observed live and is off unless asked for.
 	maxMemory := flag.Int("max-account-memory-mib", limits.DefaultAccountMemoryMiB,
@@ -116,7 +121,12 @@ func main() {
 		stub = raw
 	}
 	connectorSvc := connectors.NewService(clk, st, *buildDelay)
+	connectors.Log = log
 	connectors.Register(srv, connectorSvc)
+	// A run names connectors that must exist, and a connector can say which
+	// VMs still use it.
+	vmSvc.Connectors = connectorSvc
+	connectorSvc.Users = vmSvc
 	tags.Register(srv, imageSvc, vmSvc, connectorSvc)
 	if *enableInjection {
 		inject.Register(srv, &inject.Service{Images: imageSvc, Connectors: connectorSvc})
@@ -167,12 +177,33 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	errc := make(chan error, 1)
+	errc := make(chan error, 2)
 	go func() {
 		if err := httpSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errc <- err
 		}
 	}()
+
+	var tlsSrv *http.Server
+	if *vmTLSAddr != "" {
+		cfg, err := tokens.TLSConfig()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "-vm-tls-addr: %v\n", err)
+			os.Exit(1)
+		}
+		tlsSrv = &http.Server{
+			Addr:              *vmTLSAddr,
+			Handler:           srv,
+			TLSConfig:         cfg,
+			ReadHeaderTimeout: 10 * time.Second,
+		}
+		go func() {
+			if err := tlsSrv.ListenAndServeTLS("", ""); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				errc <- err
+			}
+		}()
+		log.Info("serving VM endpoints over HTTPS", "addr", *vmTLSAddr, "certificate", "self-signed")
+	}
 
 	select {
 	case err := <-errc:
@@ -184,6 +215,11 @@ func main() {
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
+	if tlsSrv != nil {
+		if err := tlsSrv.Shutdown(shutdownCtx); err != nil {
+			log.Error("shutdown", "error", err)
+		}
+	}
 	if err := httpSrv.Shutdown(shutdownCtx); err != nil {
 		log.Error("shutdown", "error", err)
 		os.Exit(1)

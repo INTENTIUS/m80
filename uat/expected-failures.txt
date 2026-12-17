@@ -6,26 +6,23 @@
 # reality. Why each fails is accounted for, line by line, in
 # docs/kubemicrovm.md's failure account.
 #
-# Recorded 2026-08-06 against m80 (source, with the idempotent-terminate
-# recording) and operator chart 1.0.12 — the release that fixed the
-# finalizer bug m80 found (upstream #51): QS-08 and RS-06 left this list
-# there. 99 Final Cleanup remains, for a new reason the account explains:
-# it inherits debris from the endpoint-race failures above it.
+# Recorded 2026-12-16 against m80 (this source, with -vm-tls-addr and the
+# endpoints DNS helper on, M80_VM_ENDPOINTS=1), KubeMicroVM v1.0.19's suite
+# and operator chart 1.0.19, with EMULATED=true: 68 of 72 pass, NET-01,
+# NET-02 and NET-04 fail, and Pod Identity Association Exists is skipped.
 #
 # `flaky: ` lines are cases that pass on some runs and fail on others; either
-# outcome is accepted and reported. RBAC-05 loses the 60s endpoint race to the
-# operator's resync on most runs and wins it on some (4 of the last 17 uat
-# runs); RBAC-06 reuses the pod RBAC-05 creates, so it fails with an empty
-# result when RBAC-05 loses and passes when RBAC-05 wins. The two flip
-# together. See INTENTIUS/m80#96.
-AUTO-02 Auto-Resume On Traffic
-INJ-08 Token Works To Call MicroVM
-MEM-07 Run VM From 4096 MiB Image
+# outcome is accepted and reported. They lose or win one race: the operator
+# leaves .status.endpointUrl at PENDING until its next resync, about 60s,
+# against the suite's 60s wait. QS-07 and MEM-07 lost it in two of three
+# local runs. RBAC-06 reuses the pod RBAC-05 creates, so the two flip
+# together (INTENTIUS/m80#96), and Verify No Resources Remaining fails when
+# a case that lost the race leaves its resources behind.
 NET-01 Internet Egress Connects To Public Internet
 NET-02 Default Egress Has Internet Access
 NET-04 VPC Egress VM Connects
-Pod Identity Association Exists
-QS-07 Curl Endpoint Returns OK
+flaky: MEM-07 Run VM From 4096 MiB Image
+flaky: QS-07 Curl Endpoint Returns OK
 flaky: RBAC-05 Authorized SA Gets Token Via Operator
 flaky: RBAC-06 Authorized SA Rejected For Different VM
-Verify No Resources Remaining
+flaky: Verify No Resources Remaining

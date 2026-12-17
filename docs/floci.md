@@ -16,7 +16,7 @@ Worth saying first, because the page title suggests otherwise.
 
 The conformance suite never needed floci. The KubeMicroVM harness used to run it for one call, `sts:GetCallerIdentity`, and since `-serve-sts` it does not. m80 is a single 8 MiB container with no companion.
 
-What remains runs the other way: m80's suite exports a `subset:floci` tag that a second implementation can be held to, and a floci build passes it at 26 checks, 0 failures. That is m80 serving floci, not needing it.
+What remains runs the other way: m80's suite exports a `subset:floci` tag that a second implementation can be held to. That is m80 serving floci, not needing it.
 
 ## Why m80 does not emulate S3, IAM or EC2
 
@@ -27,7 +27,7 @@ Because the operator never calls them. Measured on 2026-08-02 across every `pom.
 | `lambdamicrovms` | everything the CRs do | 24 operations |
 | `lambdacore` | network connectors | 5 operations |
 | `sts` | the boot connectivity gate | `-serve-sts` shim |
-| `servicequotas` | `QuotaDiscovery`, off by default | not emulated, [#63](https://github.com/INTENTIUS/m80/issues/63) |
+| `servicequotas` | `QuotaDiscovery`, off by default | not emulated, see [scope](scope.md#calls-outside-the-microvms-api) |
 
 There is no `S3Client`, `IamClient`, `Ec2Client` or `CloudFormationClient` anywhere in the repo. Role ARNs, S3 URIs and subnet ids are strings the operator hands to the MicroVMs API. m80 accepts them as opaque and fetches nothing, which is why the harness passes against a bucket nobody created.
 
@@ -41,7 +41,7 @@ That work happens inside AWS's implementation of a service being called, so ther
 
 ## Asymmetric scope
 
-The proposed floci MicroVMs module is a second implementation of the API m80 implements, so `AWS::Lambda::MicrovmImage` and `AWS::Lambda::NetworkConnector` can be provisioned through CloudFormation. Nothing about provisioning the prerequisites needs it: S3, IAM and STS are already floci's.
+The floci MicroVMs module is a second implementation of the API m80 implements, so `AWS::Lambda::MicrovmImage` and `AWS::Lambda::NetworkConnector` can be provisioned through CloudFormation. Nothing about provisioning the prerequisites needs it: S3, IAM and STS are already floci's.
 
 It implements the subset CFN provisioning needs: image create, get and delete, build lifecycle enough for stack create and delete to converge, and network connectors, since `MicrovmApp` emits `AWS::Lambda::NetworkConnector` when VPC egress is requested. It does not need tokens, endpoint stubs, idle timers, or drift levers.
 
@@ -63,10 +63,8 @@ Floci is Quarkus. Services are JAX-RS controllers registered in `ResolvedService
 
 CloudFormation provisioning has two plug points. The legacy path is a switch in `CloudFormationResourceProvisioner` calling services in-process. The newer path is the `CfnResourceProvisioner` interface with `CloudFormationResourceRegistry`, of which `SqsCfnProvisioner` is the model. New resource types go in the new way.
 
-Upstream delivery follows the project's convention: a `[FEAT]` issue filed together with its PR, one pair per reviewable unit, conventional commits throughout.
+## Status
 
-## Status and the hedge
+floci upstream is [`floci-io/floci`](https://github.com/floci-io/floci), Java, with in-tree service modules. The MicroVMs module merged in August 2026 and ships in the `floci/floci` image. Against `floci/floci:2.7.0`, measured on 2026-12-16, the `subset:floci` gate passes the images and VMs scenarios, and four connector steps diverge from their recorded fixtures.
 
-floci upstream is [`floci-io/floci`](https://github.com/floci-io/floci), Java, in-tree service modules, 18k stars. As of 2026-08-02 upstream `main` carries no MicroVM code. The module exists as a proposal: issue [#2078](https://github.com/floci-io/floci/issues/2078) and PR [#2079](https://github.com/floci-io/floci/pull/2079), both open. A build of the fork passes the `subset:floci` gate at 26 checks, 0 failures.
-
-If floci upstream grows its own full MicroVM service before that lands, nothing is wasted. The conformance suite validates theirs the same way it validates m80, and m80 keeps its distribution niche as the small standalone target next to k3d.
+The conformance suite validates floci the same way it validates m80, and m80 stays the small standalone target next to k3d.

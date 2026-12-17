@@ -21,25 +21,32 @@ const (
 )
 
 // stubImages resolves one image, or nothing when runnable is false — which is
-// how a still-building image looks to vms.
-type stubImages struct{ runnable bool }
+// how a still-building image looks to vms. Its versions are 1.0, the newest,
+// plus any listed in older.
+type stubImages struct {
+	runnable bool
+	older    map[string]bool
+}
 
-func (s stubImages) MemoryMiB(region, identifier string) int { return 2048 }
-
-func (s stubImages) ResolveRunnable(region, identifier string) (string, string, bool) {
-	if !s.runnable {
-		return "", "", false
+func (s stubImages) RunOn(region, identifier, version string, launch func(arn, version string, memoryMiB int)) (bool, bool) {
+	if !s.runnable || (identifier != imgArn && identifier != "img") {
+		return false, false
 	}
-	if identifier != imgArn && identifier != "img" {
-		return "", "", false
+	if version == "" {
+		version = "1.0"
 	}
-	return imgArn, "1.0", true
+	if version != "1.0" && !s.older[version] {
+		return true, false
+	}
+	launch(imgArn, version, 2048)
+	return true, true
 }
 
 type harness struct {
 	srv *api.Server
 	svc *Service
 	clk *clock.Test
+	st  *store.Store
 }
 
 func newHarness(t *testing.T, images ImageResolver) *harness {
@@ -49,7 +56,7 @@ func newHarness(t *testing.T, images ImageResolver) *harness {
 	srv := api.NewServer(clk, st, "test")
 	svc := NewService(clk, st, hop)
 	Register(srv, svc, images, nil)
-	return &harness{srv: srv, svc: svc, clk: clk}
+	return &harness{srv: srv, svc: svc, clk: clk, st: st}
 }
 
 func (h *harness) do(method, path string, body any) (*httptest.ResponseRecorder, map[string]any) {
@@ -78,16 +85,25 @@ func (h *harness) run(t *testing.T) (string, map[string]any) {
 	return doc["microvmId"].(string), doc
 }
 
+// never is a window longer than the eight-hour session cap, for a timer test
+// that needs one of the policy's two durations out of the way. The model makes
+// both required, so a policy cannot simply leave one out.
+const never = 2 * MaximumDurationSeconds
+
 // runIdle launches a VM carrying an idle policy and settles it into RUNNING,
-// which is where every timer test starts.
+// which is where every timer test starts. A zero duration means never.
 func (h *harness) runIdle(t *testing.T, maxIdleSec, suspendedSec int) string {
 	t.Helper()
-	policy := map[string]any{"autoResumeEnabled": false}
-	if maxIdleSec > 0 {
-		policy["maxIdleDurationSeconds"] = maxIdleSec
+	if maxIdleSec == 0 {
+		maxIdleSec = never
 	}
-	if suspendedSec > 0 {
-		policy["suspendedDurationSeconds"] = suspendedSec
+	if suspendedSec == 0 {
+		suspendedSec = never
+	}
+	policy := map[string]any{
+		"autoResumeEnabled":        false,
+		"maxIdleDurationSeconds":   maxIdleSec,
+		"suspendedDurationSeconds": suspendedSec,
 	}
 	rec, doc := h.do("POST", "/2025-09-09/microvms", map[string]any{
 		"imageIdentifier": imgArn,
@@ -263,20 +279,79 @@ func TestRunAgainstUnrunnableImageIs404(t *testing.T) {
 	}
 }
 
-// autoResumeEnabled is required whenever idlePolicy is present, though the
-// model marks no member of it required.
+// autoResumeEnabled is required whenever idlePolicy is present: recorded.
 func TestIdlePolicyRequiresAutoResumeEnabled(t *testing.T) {
 	h := newHarness(t, stubImages{runnable: true})
 	rec, doc := h.do("POST", "/2025-09-09/microvms", map[string]any{
 		"imageIdentifier": imgArn,
-		"idlePolicy":      map[string]any{"maxIdleDurationSeconds": 900},
+		"idlePolicy":      map[string]any{"maxIdleDurationSeconds": 900, "suspendedDurationSeconds": 1800},
 	})
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status %d, want 400", rec.Code)
 	}
-	if msg, _ := doc["message"].(string); !strings.Contains(msg, "autoResumeEnabled") {
-		t.Errorf("message %q", msg)
+	want := "1 validation error detected: Value null at 'idlePolicy.autoResumeEnabled' failed to satisfy constraint: Member must not be null"
+	if msg, _ := doc["message"].(string); msg != want {
+		t.Errorf("message %q, want %q", msg, want)
 	}
+}
+
+// The model marks all three IdlePolicy members required, and the live service
+// refused a policy carrying only autoResumeEnabled with this message (#76).
+func TestIdlePolicyRequiresBothDurations(t *testing.T) {
+	h := newHarness(t, stubImages{runnable: true})
+	rec, doc := h.do("POST", "/2025-09-09/microvms", map[string]any{
+		"imageIdentifier": imgArn,
+		"idlePolicy":      map[string]any{"autoResumeEnabled": true},
+	})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status %d, want 400", rec.Code)
+	}
+	if typ := rec.Header().Get("X-Amzn-Errortype"); typ != "ValidationException" {
+		t.Errorf("error type %q, want ValidationException", typ)
+	}
+	want := "2 validation errors detected: " +
+		"Value null at 'idlePolicy.maxIdleDurationSeconds' failed to satisfy constraint: Member must not be null; " +
+		"Value null at 'idlePolicy.suspendedDurationSeconds' failed to satisfy constraint: Member must not be null"
+	if msg, _ := doc["message"].(string); msg != want {
+		t.Errorf("message %q, want %q", msg, want)
+	}
+	if len(h.svc.List(region)) != 0 {
+		t.Error("a refused run left a VM behind")
+	}
+}
+
+// One missing duration is one error, and an empty policy names all three.
+func TestIdlePolicyMissingMembersAreCounted(t *testing.T) {
+	h := newHarness(t, stubImages{runnable: true})
+	cases := []struct {
+		policy map[string]any
+		want   string
+	}{
+		{map[string]any{"autoResumeEnabled": true, "maxIdleDurationSeconds": 900},
+			"1 validation error detected: Value null at 'idlePolicy.suspendedDurationSeconds' failed to satisfy constraint: Member must not be null"},
+		{map[string]any{},
+			"3 validation errors detected: " +
+				"Value null at 'idlePolicy.maxIdleDurationSeconds' failed to satisfy constraint: Member must not be null; " +
+				"Value null at 'idlePolicy.suspendedDurationSeconds' failed to satisfy constraint: Member must not be null; " +
+				"Value null at 'idlePolicy.autoResumeEnabled' failed to satisfy constraint: Member must not be null"},
+	}
+	for _, c := range cases {
+		rec, doc := h.do("POST", "/2025-09-09/microvms", map[string]any{"imageIdentifier": imgArn, "idlePolicy": c.policy})
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("%v: status %d, want 400", c.policy, rec.Code)
+			continue
+		}
+		if msg, _ := doc["message"].(string); msg != c.want {
+			t.Errorf("%v: message %q, want %q", c.policy, msg, c.want)
+		}
+	}
+}
+
+// With idlePolicy absent the run is accepted, as the recorded vms-lifecycle
+// run shows.
+func TestRunWithoutIdlePolicyIsAccepted(t *testing.T) {
+	h := newHarness(t, stubImages{runnable: true})
+	h.run(t)
 }
 
 func TestIdlePolicyEchoedWhenGiven(t *testing.T) {
@@ -667,10 +742,10 @@ func TestTransitionsAndHandlersDoNotRace(t *testing.T) {
 	}
 
 	idle := 1
-	vm := svc.Run(region, imgArn, "1.0", 2048, &IdlePolicy{
+	vm := svc.Run(region, Spec{ImageArn: imgArn, ImageVersion: "1.0", MemoryMiB: 2048, IdlePolicy: &IdlePolicy{
 		AutoResumeEnabled:      false,
 		MaxIdleDurationSeconds: &idle,
-	})
+	}})
 
 	var wg sync.WaitGroup
 	deadline := time.Now().Add(150 * time.Millisecond)

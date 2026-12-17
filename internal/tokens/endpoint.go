@@ -158,7 +158,7 @@ func (e *Endpoint) serve(w http.ResponseWriter, r *http.Request, region, id stri
 
 	// An unknown host reaches here with no VM, and answers exactly as a token
 	// for the wrong VM does: the host names nothing, so nothing can match it.
-	state, autoResume, found := e.vms.Status(region, id)
+	_, _, found := e.vms.Status(region, id)
 
 	t, valid := e.svc.Validate(presented)
 	switch {
@@ -178,25 +178,18 @@ func (e *Endpoint) serve(w http.ResponseWriter, r *http.Request, region, id stri
 	// AWS answers.
 	_ = port
 
-	switch state {
-	case stateSuspended:
-		if !autoResume {
-			unavailable(w)
-			return
-		}
-		// Waking before recording traffic means the marker the client reads
-		// is the one it just caused, not a stale one.
-		e.vms.Wake(region, id)
-	case "RUNNING":
-	default:
-		// TERMINATED, PENDING, and the transient states. Recorded for
-		// TERMINATED; the rest share it because every unavailable VM AWS was
-		// observed on answered the same way.
+	// RUNNING takes the traffic, SUSPENDED with auto-resume is woken first,
+	// so the marker the client reads is the one it just caused. Everything
+	// else — TERMINATED, PENDING, the transient states, SUSPENDED without
+	// auto-resume — is unavailable. Recorded for TERMINATED and for SUSPENDED
+	// without auto-resume; the rest share it because every unavailable VM AWS
+	// was observed on answered the same way. The decision and the record are
+	// one step in vms, so a suspend or terminate cannot land between them.
+	marker, admitted := e.vms.Admit(region, id)
+	if !admitted {
 		unavailable(w)
 		return
 	}
-
-	marker, _ := e.vms.RecordTraffic(region, id)
 
 	e.mu.RLock()
 	body := e.body

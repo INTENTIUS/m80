@@ -29,7 +29,7 @@ The exit status is the result: `0` when every step passed, non-zero otherwise. E
 
 Targets are stateful and most reserve resource names through an asynchronous delete window, so a second run against the same instance will fail on `already exists`. Restart between runs.
 
-A worked example: `ghcr.io/lex00/floci:microvm` passes this subset at 26 checks, 0 failures.
+A worked example: floci has carried the MicroVMs module since August 2026. Against `floci/floci:2.7.0`, measured on 2026-12-16, the images and VMs scenarios pass, and four steps of the connectors scenario (create, get-until-active, list, update) diverge from their recorded fixtures. `-keep-going` lists each divergence.
 
 ## What each case backs
 

@@ -46,10 +46,11 @@ type VMSource interface {
 	LookupID(id string) (region string, ok bool)
 	// Status reports the VM's state and whether endpoint traffic may wake it.
 	Status(region, id string) (state string, autoResume bool, ok bool)
-	// RecordTraffic bumps the state marker and resets the idle timer.
-	RecordTraffic(region, id string) (marker uint64, ok bool)
-	// Wake resumes a suspended VM.
-	Wake(region, id string)
+	// Admit decides and records endpoint traffic in one step: a RUNNING VM
+	// takes it, a SUSPENDED one with auto-resume is woken and takes it, and
+	// anything else is unavailable (ok false). It bumps the state marker and
+	// resets the idle timer.
+	Admit(region, id string) (marker uint64, ok bool)
 	IsEndpointHost(host string) bool
 }
 

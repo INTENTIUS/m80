@@ -35,6 +35,7 @@ Nothing here is required — m80 with no arguments is the one in the quick start
 | `-version` | | Print the version and exit |
 | `-build-delay` | `1s` | How long one build state transition takes on the injected clock |
 | `-vm-stub-body` | | File whose contents a VM's endpoint returns, instead of m80's default |
+| `-vm-tls-addr` | off | Also serve HTTPS on this address, with a self-signed certificate for `*.lambda-microvm.<region>.on.aws`, so a VM's endpoint answers at `https://<endpoint>/` once the name resolves to m80 |
 | `-serve-sts` | off | Answer `sts:GetCallerIdentity`, for a consumer whose startup gate calls it. Not an STS emulation — every other action gets 501 |
 | `-enable-injection` | off | Expose the failure-injection levers at `POST /_m80/inject` |
 | `-max-account-memory-mib` | `4096` | Account allocated-memory ceiling across running VMs; `0` to uncap |
@@ -121,6 +122,15 @@ curl "$M80/" -H "Host: $(curl -s "$M80/2025-09-09/microvms/$VM" | jq -r .endpoin
 curl "$M80/_m80/vm/$VM/" -H "X-aws-proxy-auth: $TOK"
 ```
 
+The service hands the endpoint out as HTTPS. To call it exactly that way, start m80 with `-vm-tls-addr :8443` and send the hostname to that port. The certificate is self-signed, minted at startup for `*.lambda-microvm.<region>.on.aws`, so the client skips verification:
+
+```sh
+EP=$(curl -s "$M80/2025-09-09/microvms/$VM" | jq -r .endpoint)
+curl -k --connect-to "$EP:443:localhost:8443" "https://$EP/" -H "X-aws-proxy-auth: $TOK"
+```
+
+In a test environment, point DNS for `lambda-microvm.<region>.on.aws` and the names under it at m80 and forward port 443 to the HTTPS port; then `curl -k https://$EP/` works unchanged. The [KubeMicroVM harness](kubemicrovm.md#calling-vm-endpoints-from-the-suite) does this. The HTTPS listener answers everything the HTTP one does, not only endpoints.
+
 The response body is m80's default stub, or whatever `-vm-stub-body <file>` points at — against real AWS this is the image's own app, so it is the one part of the endpoint m80 cannot copy. Either way an `X-M80-State-Marker` header carries a counter that survives suspend and resume, so a client can prove the VM kept its state.
 
 Everything else about the endpoint is recorded rather than guessed, as of 2026-08-01:
@@ -164,9 +174,9 @@ The operator supports endpoint override out of the box (#17). All three of its S
 AWS_MICROVM_ENDPOINT=http://m80:4290
 ```
 
-The `microvm` CLI's default token path goes through the operator's sub-resource and needs nothing. Only the CLI's `--direct` debug flag builds its own SDK client without an override.
+The `microvm` CLI's default token path goes through the operator's sub-resource and needs nothing. The CLI's `--direct` debug flag builds its own SDK client, which follows `AWS_ENDPOINT_URL`.
 
-One more flag matters for that path and is easy to miss: the operator's startup gate calls `sts:GetCallerIdentity` before it will report ready, with no endpoint override of its own, so pointing `AWS_ENDPOINT_URL_STS` at an m80 started with `-serve-sts` is what lets it boot at all. It is a shim for that one action, not an STS emulation — everything else under STS answers 501. Filed upstream as [KubeMicroVM#50](https://github.com/codriverlabs/KubeMicroVM/issues/50); when the override lands the shim can go.
+One more flag matters for that path: the operator's startup gate calls `sts:GetCallerIdentity` before it will report ready. Point `AWS_ENDPOINT_URL_STS` on the operator at an m80 started with `-serve-sts`, which answers that one action. It is a shim for that action, not an STS emulation, and everything else under STS answers 501.
 
 [Standing up KubeMicroVM](kubemicrovm.md) is the full walkthrough, from an empty machine to a reconciling operator.
 
