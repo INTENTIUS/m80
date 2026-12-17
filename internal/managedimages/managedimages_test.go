@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"testing"
 	"time"
 
@@ -88,14 +89,13 @@ func TestVersionsAreNewestFirst(t *testing.T) {
 		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
 	}
 	items := decode(t, rec)["items"].([]any)
-	if len(items) != 2 {
+	if len(items) != 3 {
 		t.Fatalf("%d versions", len(items))
 	}
-	if v := items[0].(map[string]any)["imageVersion"]; v != "1" {
-		t.Errorf("first version %v, want 1", v)
-	}
-	if v := items[1].(map[string]any)["imageVersion"]; v != "0" {
-		t.Errorf("second version %v, want 0", v)
+	for i, want := range []string{"3", "1", "0"} {
+		if v := items[i].(map[string]any)["imageVersion"]; v != want {
+			t.Errorf("version %d is %v, want %s", i, v, want)
+		}
 	}
 	for _, it := range items {
 		if s := it.(map[string]any)["status"]; s != "AVAILABLE" {
@@ -168,5 +168,64 @@ func TestTrimARN(t *testing.T) {
 	}
 	if got := TrimARN("al2023-1"); got != "al2023-1" {
 		t.Errorf("passthrough got %q", got)
+	}
+}
+
+func TestManagedListsPage(t *testing.T) {
+	srv := newServer()
+	get := func(path string) (int, map[string]any) {
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, signedFor("us-east-2", "GET", path))
+		return rec.Code, decode(t, rec)
+	}
+	_, all := get("/2025-09-09/managed-microvm-images")
+	n := len(all["items"].([]any))
+	if n < 2 {
+		t.Skip("catalog too small to page")
+	}
+	_, p1 := get("/2025-09-09/managed-microvm-images?maxResults=1")
+	tok, _ := p1["nextToken"].(string)
+	if tok == "" || len(p1["items"].([]any)) != 1 {
+		t.Fatalf("page 1: %v", p1)
+	}
+	_, p2 := get("/2025-09-09/managed-microvm-images?maxResults=1&nextToken=" + url.QueryEscape(tok))
+	if len(p2["items"].([]any)) != 1 {
+		t.Fatalf("page 2: %v", p2)
+	}
+	for _, bad := range []string{"maxResults=0", "maxResults=51", "nextToken=garbage"} {
+		if code, _ := get("/2025-09-09/managed-microvm-images?" + bad); code != http.StatusBadRequest {
+			t.Errorf("%s: %d", bad, code)
+		}
+	}
+}
+
+// Version 3 is the first with x86_64; the recorded versions build ARM_64
+// only, and every version says so in supportedCpuConfigurations.
+func TestSupportedCPUConfigurations(t *testing.T) {
+	srv := newServer()
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, signedFor("us-east-2", "GET", "/2025-09-09/managed-microvm-images/al2023-1/versions"))
+	want := map[string]int{"3": 2, "1": 1, "0": 1}
+	for _, it := range decode(t, rec)["items"].([]any) {
+		m := it.(map[string]any)
+		cpus, _ := m["supportedCpuConfigurations"].([]any)
+		if len(cpus) != want[m["imageVersion"].(string)] {
+			t.Errorf("version %v: %v", m["imageVersion"], cpus)
+		}
+	}
+	a := "arn:aws:lambda:us-east-2:aws:microvm-image:al2023-1"
+	for _, tc := range []struct {
+		version, arch string
+		want          bool
+	}{{"3", "X86_64", true}, {"3", "ARM_64", true}, {"1", "X86_64", false}, {"0", "ARM_64", true}, {"9", "ARM_64", false}} {
+		if got := Supports("us-east-2", a, tc.version, tc.arch); got != tc.want {
+			t.Errorf("Supports(%s, %s) = %v", tc.version, tc.arch, got)
+		}
+	}
+	if v, ok := ResolveVersion("us-east-2", a, ""); !ok || v != "3" {
+		t.Errorf("default version %q %v, want 3", v, ok)
+	}
+	if v, ok := ResolveVersion("us-east-2", a, "1.0"); !ok || v != "1" {
+		t.Errorf("1.0 resolves to %q %v", v, ok)
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -35,15 +36,12 @@ func loadInventory(t *testing.T) []inventoryOp {
 	return doc.Operations
 }
 
-// The route table and the conformance inventory are two statements of the
-// same fact. If they drift, the suite tests paths the emulator does not serve
-// and the coverage number stops meaning anything.
+// Every route must be an inventory operation at the inventory's address. If
+// they drift, the suite tests paths the emulator does not serve and the
+// coverage number stops meaning anything. The inventory may hold operations
+// m80 does not route; health lists them as pending.
 func TestRoutesMatchInventory(t *testing.T) {
 	inv := loadInventory(t)
-	if len(Routes) != len(inv) {
-		t.Errorf("%d routes, %d inventory operations", len(Routes), len(inv))
-	}
-
 	byOp := map[string]Route{}
 	for _, r := range Routes {
 		if _, dup := byOp[r.Operation]; dup {
@@ -55,7 +53,9 @@ func TestRoutesMatchInventory(t *testing.T) {
 	for _, op := range inv {
 		r, ok := byOp[op.Operation]
 		if !ok {
-			t.Errorf("%s is in the inventory with no route", op.Operation)
+			// The inventory holds every operation the models define.
+			// The ones m80 does not route are pending in the health
+			// report and listed by the model watch.
 			continue
 		}
 		if r.Method != op.Method {
@@ -71,6 +71,15 @@ func TestRoutesMatchInventory(t *testing.T) {
 	for op := range byOp {
 		t.Errorf("%s is routed but not in the inventory", op)
 	}
+}
+
+func routed(op string) bool {
+	for _, r := range Routes {
+		if r.Operation == op {
+			return true
+		}
+	}
+	return false
 }
 
 func newTestServer() *Server {
@@ -167,11 +176,18 @@ func TestHealthReportsCoverage(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &doc); err != nil {
 		t.Fatal(err)
 	}
-	if doc.Coverage.Implemented != 1 || doc.Coverage.Total != len(Routes) {
-		t.Errorf("coverage %d/%d", doc.Coverage.Implemented, doc.Coverage.Total)
+	inv := loadInventory(t)
+	if doc.Coverage.Implemented != 1 || doc.Coverage.Total != len(inv) {
+		t.Errorf("coverage %d/%d, want 1/%d", doc.Coverage.Implemented, doc.Coverage.Total, len(inv))
 	}
-	if len(doc.Coverage.Pending) != len(Routes)-1 {
-		t.Errorf("%d pending, want %d", len(doc.Coverage.Pending), len(Routes)-1)
+	if len(doc.Coverage.Pending) != len(inv)-1 {
+		t.Errorf("%d pending, want %d", len(doc.Coverage.Pending), len(inv)-1)
+	}
+	// An operation the models define and m80 does not route is pending.
+	for _, op := range inv {
+		if !routed(op.Operation) && !slices.Contains(doc.Coverage.Pending, op.Operation) {
+			t.Errorf("unrouted %s missing from pending", op.Operation)
+		}
 	}
 	if len(doc.Regions) != 1 || doc.Regions[0] != "us-east-2" {
 		t.Errorf("regions %v", doc.Regions)

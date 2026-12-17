@@ -1,0 +1,284 @@
+{
+  "id": "connector-versions",
+  "params": {
+    "baseImageArn": "arn:aws:lambda:${region}:aws:microvm-image:al2023-1",
+    "buildRoleArn": "arn:aws:iam::123456789012:role/m80-conformance-build",
+    "codeArtifactUri": "s3://m80-conformance-123456789012-use2/code.zip",
+    "subnetId": "subnet-00000000000000001",
+    "subnetId2": "subnet-00000000000000002",
+    "securityGroupId": "sg-00000000000000001",
+    "operatorRoleArn": "arn:aws:iam::123456789012:role/m80-conformance-connector-operator"
+  },
+  "tags": [
+    "documented-only"
+  ],
+  "steps": [
+    {
+      "name": "create-image",
+      "operation": "CreateMicrovmImage",
+      "method": "POST",
+      "path": "/2025-09-09/microvm-images",
+      "body": {
+        "name": "m80-conf-nc-image",
+        "baseImageArn": "${baseImageArn}",
+        "buildRoleArn": "${buildRoleArn}",
+        "codeArtifact": {
+          "uri": "${codeArtifactUri}"
+        }
+      },
+      "expect": {
+        "status": 201
+      },
+      "capture": {
+        "imageVersion": "imageVersion",
+        "imageArn": "imageArn"
+      }
+    },
+    {
+      "name": "version-until-built",
+      "operation": "GetMicrovmImageVersion",
+      "method": "GET",
+      "path": "/2025-09-09/microvm-images/${imageArn}/versions/${imageVersion}",
+      "expect": {
+        "status": 200
+      },
+      "until": {
+        "path": "state",
+        "equals": "SUCCESSFUL",
+        "timeoutSec": 2700,
+        "intervalSec": 10
+      }
+    },
+    {
+      "name": "create-m80-conf-versioned",
+      "operation": "CreateNetworkConnector",
+      "method": "POST",
+      "path": "/2026-04-04/network-connectors",
+      "body": {
+        "Name": "m80-conf-versioned",
+        "Configuration": {
+          "VpcEgressConfiguration": {
+            "SubnetIds": [
+              "${subnetId}"
+            ],
+            "SecurityGroupIds": [
+              "${securityGroupId}"
+            ],
+            "AssociatedComputeResourceTypes": [
+              "MicroVm"
+            ],
+            "NetworkProtocol": "IPv4"
+          }
+        },
+        "ClientToken": "m80-conformance-versions-token-01",
+        "OperatorRole": "${operatorRoleArn}"
+      },
+      "expect": {
+        "status": 202,
+        "bodyMatch": {
+          "Name": "m80-conf-versioned"
+        }
+      },
+      "capture": {
+        "connectorId": "Id",
+        "connectorArn": "Arn"
+      }
+    },
+    {
+      "name": "run-while-pending",
+      "operation": "RunMicrovm",
+      "method": "POST",
+      "path": "/2025-09-09/microvms",
+      "body": {
+        "imageIdentifier": "${imageArn}",
+        "egressNetworkConnectors": [
+          "${connectorArn}"
+        ]
+      },
+      "expect": {
+        "status": 409,
+        "errorType": "ConflictException"
+      }
+    },
+    {
+      "name": "get-until-active",
+      "operation": "GetNetworkConnector",
+      "method": "GET",
+      "path": "/2026-04-04/network-connectors/${connectorId}",
+      "expect": {
+        "status": 200
+      },
+      "until": {
+        "path": "State",
+        "equals": "ACTIVE",
+        "timeoutSec": 900,
+        "intervalSec": 5
+      }
+    },
+    {
+      "name": "update-makes-version-2",
+      "operation": "UpdateNetworkConnector",
+      "method": "PUT",
+      "path": "/2026-04-04/network-connectors/${connectorId}",
+      "body": {
+        "Configuration": {
+          "VpcEgressConfiguration": {
+            "SubnetIds": [
+              "${subnetId2}"
+            ],
+            "SecurityGroupIds": [
+              "${securityGroupId}"
+            ],
+            "AssociatedComputeResourceTypes": [
+              "MicroVm"
+            ],
+            "NetworkProtocol": "IPv4"
+          }
+        },
+        "ClientToken": "m80-conformance-versions-token-02",
+        "OperatorRole": "${operatorRoleArn}"
+      },
+      "expect": {
+        "status": 202,
+        "bodyMatch": {
+          "Version": 2
+        }
+      }
+    },
+    {
+      "name": "get-unqualified",
+      "operation": "GetNetworkConnector",
+      "method": "GET",
+      "path": "/2026-04-04/network-connectors/${connectorId}",
+      "expect": {
+        "status": 200,
+        "bodyMatch": {
+          "LatestVersion": 2
+        }
+      }
+    },
+    {
+      "name": "get-version-1",
+      "operation": "GetNetworkConnector",
+      "method": "GET",
+      "path": "/2026-04-04/network-connectors/${connectorArn}:1",
+      "expect": {
+        "status": 200,
+        "bodyMatch": {
+          "Version": 1
+        }
+      }
+    },
+    {
+      "name": "get-unknown-version",
+      "operation": "GetNetworkConnector",
+      "method": "GET",
+      "path": "/2026-04-04/network-connectors/${connectorArn}:9",
+      "expect": {
+        "status": 404,
+        "errorType": "ResourceNotFoundException"
+      }
+    },
+    {
+      "name": "list-versions",
+      "operation": "ListNetworkConnectorVersions",
+      "method": "GET",
+      "path": "/2026-04-04/network-connectors/${connectorId}/versions",
+      "expect": {
+        "status": 200,
+        "itemShape": {
+          "path": "NetworkConnectorVersions",
+          "required": [
+            "Arn",
+            "VersionArn",
+            "Name",
+            "Id",
+            "Version",
+            "State",
+            "LastModified"
+          ],
+          "minItems": 2
+        }
+      }
+    },
+    {
+      "name": "run-pinned-version-1",
+      "operation": "RunMicrovm",
+      "method": "POST",
+      "path": "/2025-09-09/microvms",
+      "body": {
+        "imageIdentifier": "${imageArn}",
+        "egressNetworkConnectors": [
+          "${connectorArn}:1"
+        ]
+      },
+      "expect": {
+        "status": 200
+      },
+      "capture": {
+        "vm1": "microvmId"
+      }
+    },
+    {
+      "name": "terminate-run-pinned-version-1",
+      "operation": "TerminateMicrovm",
+      "method": "DELETE",
+      "path": "/2025-09-09/microvms/${vm1}",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "run-unqualified",
+      "operation": "RunMicrovm",
+      "method": "POST",
+      "path": "/2025-09-09/microvms",
+      "body": {
+        "imageIdentifier": "${imageArn}",
+        "egressNetworkConnectors": [
+          "${connectorArn}"
+        ]
+      },
+      "expect": {
+        "status": 200
+      },
+      "capture": {
+        "vmLatest": "microvmId"
+      }
+    },
+    {
+      "name": "terminate-run-unqualified",
+      "operation": "TerminateMicrovm",
+      "method": "DELETE",
+      "path": "/2025-09-09/microvms/${vmLatest}",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "run-unknown-version",
+      "operation": "RunMicrovm",
+      "method": "POST",
+      "path": "/2025-09-09/microvms",
+      "body": {
+        "imageIdentifier": "${imageArn}",
+        "egressNetworkConnectors": [
+          "${connectorArn}:9"
+        ]
+      },
+      "expect": {
+        "status": 404,
+        "errorType": "ResourceNotFoundException"
+      }
+    },
+    {
+      "name": "delete",
+      "operation": "DeleteNetworkConnector",
+      "method": "DELETE",
+      "path": "/2026-04-04/network-connectors/${connectorId}",
+      "expect": {
+        "status": 202
+      }
+    }
+  ]
+}

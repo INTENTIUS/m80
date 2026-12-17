@@ -1,0 +1,344 @@
+{
+  "id": "lists",
+  "params": {
+    "baseImageArn": "arn:aws:lambda:${region}:aws:microvm-image:al2023-1",
+    "buildRoleArn": "arn:aws:iam::123456789012:role/m80-conformance-build",
+    "codeArtifactUri": "s3://m80-conformance-123456789012-use2/code.zip"
+  },
+  "tags": [
+    "documented-only",
+    "lists"
+  ],
+  "steps": [
+    {
+      "name": "create-a",
+      "operation": "CreateMicrovmImage",
+      "method": "POST",
+      "path": "/2025-09-09/microvm-images",
+      "expect": {
+        "status": 201
+      },
+      "body": {
+        "name": "m80-conf-lists-a",
+        "baseImageArn": "${baseImageArn}",
+        "buildRoleArn": "${buildRoleArn}",
+        "codeArtifact": {
+          "uri": "${codeArtifactUri}"
+        }
+      },
+      "capture": {
+        "arna": "imageArn"
+      }
+    },
+    {
+      "name": "create-b",
+      "operation": "CreateMicrovmImage",
+      "method": "POST",
+      "path": "/2025-09-09/microvm-images",
+      "expect": {
+        "status": 201
+      },
+      "body": {
+        "name": "m80-conf-lists-b",
+        "baseImageArn": "${baseImageArn}",
+        "buildRoleArn": "${buildRoleArn}",
+        "codeArtifact": {
+          "uri": "${codeArtifactUri}"
+        }
+      },
+      "capture": {
+        "arnb": "imageArn"
+      }
+    },
+    {
+      "name": "created-a",
+      "operation": "GetMicrovmImage",
+      "method": "GET",
+      "path": "/2025-09-09/microvm-images/${arna}",
+      "expect": {
+        "status": 200
+      },
+      "until": {
+        "path": "state",
+        "equals": "CREATED",
+        "timeoutSec": 300,
+        "intervalSec": 2
+      }
+    },
+    {
+      "name": "created-b",
+      "operation": "GetMicrovmImage",
+      "method": "GET",
+      "path": "/2025-09-09/microvm-images/${arnb}",
+      "expect": {
+        "status": 200
+      },
+      "until": {
+        "path": "state",
+        "equals": "CREATED",
+        "timeoutSec": 300,
+        "intervalSec": 2
+      }
+    },
+    {
+      "name": "managed-versions-page-1",
+      "operation": "ListManagedMicrovmImageVersions",
+      "method": "GET",
+      "path": "/2025-09-09/managed-microvm-images/arn:aws:lambda:${region}:aws:microvm-image:al2023-1/versions?maxResults=1",
+      "expect": {
+        "status": 200,
+        "itemShape": {
+          "path": "items",
+          "required": [
+            "imageArn",
+            "imageVersion",
+            "status",
+            "supportedCpuConfigurations",
+            "createdAt",
+            "updatedAt"
+          ],
+          "exact": true,
+          "minItems": 1
+        }
+      },
+      "capture": {
+        "managedToken": "nextToken"
+      }
+    },
+    {
+      "name": "managed-versions-page-2",
+      "operation": "ListManagedMicrovmImageVersions",
+      "method": "GET",
+      "path": "/2025-09-09/managed-microvm-images/arn:aws:lambda:${region}:aws:microvm-image:al2023-1/versions?maxResults=1&nextToken=${managedToken}",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "managed-versions-bad-token",
+      "operation": "ListManagedMicrovmImageVersions",
+      "method": "GET",
+      "path": "/2025-09-09/managed-microvm-images/arn:aws:lambda:${region}:aws:microvm-image:al2023-1/versions?nextToken=not-a-token",
+      "expect": {
+        "errorType": "ValidationException"
+      }
+    },
+    {
+      "name": "managed-images-max-results-zero",
+      "operation": "ListManagedMicrovmImages",
+      "method": "GET",
+      "path": "/2025-09-09/managed-microvm-images?maxResults=0",
+      "expect": {
+        "errorType": "ValidationException"
+      }
+    },
+    {
+      "name": "managed-images-max-results-over",
+      "operation": "ListManagedMicrovmImages",
+      "method": "GET",
+      "path": "/2025-09-09/managed-microvm-images?maxResults=51",
+      "expect": {
+        "errorType": "ValidationException"
+      }
+    },
+    {
+      "name": "images-name-filter-page-1",
+      "operation": "ListMicrovmImages",
+      "method": "GET",
+      "path": "/2025-09-09/microvm-images?nameFilter=m80-conf-lists-&maxResults=1",
+      "expect": {
+        "status": 200,
+        "itemShape": {
+          "path": "items",
+          "required": [
+            "id",
+            "imageArn",
+            "name",
+            "state",
+            "createdAt",
+            "latestActiveImageVersion",
+            "latestFailedImageVersion"
+          ],
+          "exact": true,
+          "minItems": 1
+        }
+      },
+      "capture": {
+        "imageToken": "nextToken"
+      }
+    },
+    {
+      "name": "images-name-filter-page-2",
+      "operation": "ListMicrovmImages",
+      "method": "GET",
+      "path": "/2025-09-09/microvm-images?nameFilter=m80-conf-lists-&maxResults=1&nextToken=${imageToken}",
+      "expect": {
+        "status": 200,
+        "itemShape": {
+          "path": "items",
+          "required": [
+            "id",
+            "imageArn",
+            "name",
+            "state",
+            "createdAt",
+            "latestActiveImageVersion",
+            "latestFailedImageVersion"
+          ],
+          "exact": true,
+          "minItems": 1
+        }
+      }
+    },
+    {
+      "name": "images-token-other-filter",
+      "operation": "ListMicrovmImages",
+      "method": "GET",
+      "path": "/2025-09-09/microvm-images?maxResults=1&nextToken=${imageToken}",
+      "expect": {
+        "errorType": "ValidationException"
+      }
+    },
+    {
+      "name": "images-name-filter-no-match",
+      "operation": "ListMicrovmImages",
+      "method": "GET",
+      "path": "/2025-09-09/microvm-images?nameFilter=m80-conf-lists-no-such-image",
+      "expect": {
+        "status": 200,
+        "bodyMatch": {
+          "items": []
+        }
+      }
+    },
+    {
+      "name": "images-bad-token",
+      "operation": "ListMicrovmImages",
+      "method": "GET",
+      "path": "/2025-09-09/microvm-images?nextToken=not-a-token",
+      "expect": {
+        "errorType": "ValidationException"
+      }
+    },
+    {
+      "name": "versions-bad-token",
+      "operation": "ListMicrovmImageVersions",
+      "method": "GET",
+      "path": "/2025-09-09/microvm-images/${arna}/versions?nextToken=not-a-token",
+      "expect": {
+        "errorType": "ValidationException"
+      }
+    },
+    {
+      "name": "versions-max-results-over",
+      "operation": "ListMicrovmImageVersions",
+      "method": "GET",
+      "path": "/2025-09-09/microvm-images/${arna}/versions?maxResults=51",
+      "expect": {
+        "errorType": "ValidationException"
+      }
+    },
+    {
+      "name": "builds-bad-architecture",
+      "operation": "ListMicrovmImageBuilds",
+      "method": "GET",
+      "path": "/2025-09-09/microvm-images/${arna}/versions/1.0/builds?architecture=ARM",
+      "expect": {
+        "errorType": "ValidationException"
+      }
+    },
+    {
+      "name": "builds-bad-chipset",
+      "operation": "ListMicrovmImageBuilds",
+      "method": "GET",
+      "path": "/2025-09-09/microvm-images/${arna}/versions/1.0/builds?chipset=AMD",
+      "expect": {
+        "errorType": "ValidationException"
+      }
+    },
+    {
+      "name": "builds-bad-token",
+      "operation": "ListMicrovmImageBuilds",
+      "method": "GET",
+      "path": "/2025-09-09/microvm-images/${arna}/versions/1.0/builds?nextToken=not-a-token",
+      "expect": {
+        "errorType": "ValidationException"
+      }
+    },
+    {
+      "name": "vms-image-filter",
+      "operation": "ListMicrovms",
+      "method": "GET",
+      "path": "/2025-09-09/microvms?imageIdentifier=${arna}&imageVersion=1.0&maxResults=10",
+      "expect": {
+        "status": 200,
+        "bodyMatch": {
+          "items": []
+        }
+      }
+    },
+    {
+      "name": "vms-bad-token",
+      "operation": "ListMicrovms",
+      "method": "GET",
+      "path": "/2025-09-09/microvms?nextToken=not-a-token",
+      "expect": {
+        "errorType": "ValidationException"
+      }
+    },
+    {
+      "name": "vms-max-results-zero",
+      "operation": "ListMicrovms",
+      "method": "GET",
+      "path": "/2025-09-09/microvms?maxResults=0",
+      "expect": {
+        "errorType": "ValidationException"
+      }
+    },
+    {
+      "name": "connectors-max-items-zero",
+      "operation": "ListNetworkConnectors",
+      "method": "GET",
+      "path": "/2026-04-04/network-connectors?MaxItems=0",
+      "expect": {
+        "errorType": "ValidationException"
+      }
+    },
+    {
+      "name": "connectors-bad-state",
+      "operation": "ListNetworkConnectors",
+      "method": "GET",
+      "path": "/2026-04-04/network-connectors?State=BOGUS",
+      "expect": {
+        "errorType": "ValidationException"
+      }
+    },
+    {
+      "name": "connectors-bad-marker",
+      "operation": "ListNetworkConnectors",
+      "method": "GET",
+      "path": "/2026-04-04/network-connectors?Marker=not-a-marker",
+      "expect": {
+        "errorType": "InvalidParameterValueException"
+      }
+    },
+    {
+      "name": "delete-a",
+      "operation": "DeleteMicrovmImage",
+      "method": "DELETE",
+      "path": "/2025-09-09/microvm-images/${arna}",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "delete-b",
+      "operation": "DeleteMicrovmImage",
+      "method": "DELETE",
+      "path": "/2025-09-09/microvm-images/${arnb}",
+      "expect": {
+        "status": 200
+      }
+    }
+  ]
+}

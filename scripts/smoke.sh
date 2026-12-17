@@ -27,10 +27,9 @@ mv() { aws lambda-microvms "$@"; }
 say() { printf '\n== %s\n' "$1"; }
 fail() { printf 'smoke: %s\n' "$1" >&2; exit 1; }
 
-say "health reports every operation implemented"
-pending=$(curl -s "http://localhost:$port/_m80/health" | python3 -c \
-    'import json,sys; print(",".join(json.load(sys.stdin)["coverage"]["notImplementedYet"]))')
-[ -z "$pending" ] || fail "not implemented: $pending"
+say "health reports every routed operation implemented"
+curl -s "http://localhost:$port/_m80/health" | "$(dirname "$0")/check-pending.py" \
+    || fail "a routed operation is not implemented"
 
 say "an empty account lists nothing"
 [ "$(mv list-microvm-images --query 'length(items)')" = "0" ] || fail "fresh account is not empty"

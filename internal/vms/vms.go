@@ -80,6 +80,8 @@ type VM struct {
 	// MemoryMiB is what this VM allocates, copied from its image at launch
 	// so the account ceiling can be totalled without asking images again.
 	MemoryMiB int
+	// Architecture is its image version's, for the per-architecture pools.
+	Architecture string
 
 	// Fixed at Run from the request and never changed after, so reading them
 	// off a snapshot is safe. ExecutionRoleArn, KmsKeyIdentifier, the
@@ -100,6 +102,12 @@ type VM struct {
 	// Tags is set through the tags API. No recorded VM response carries a
 	// tags member, so it never reaches the wire.
 	Tags map[string]string
+
+	// leftRunning is closed when the VM leaves its current RUNNING period,
+	// so the endpoint can end a proxied connection, a WebSocket included,
+	// that the VM can no longer serve. Made on demand by Admit; nil when no
+	// one is waiting.
+	leftRunning chan struct{}
 
 	// stateSeq is bumped on every state change. A timer captures it when
 	// armed and does nothing if it no longer matches, which is how a stale
@@ -195,6 +203,7 @@ type Spec struct {
 	ImageArn     string
 	ImageVersion string
 	MemoryMiB    int
+	Architecture string
 	IdlePolicy   *IdlePolicy
 	// MaximumDurationSeconds is the session cap; zero means the eight-hour
 	// default.
@@ -225,8 +234,12 @@ func (s *Service) Run(region string, spec Spec) *VM {
 }
 
 // QuotaError is RunWithin's refusal: the run would take the account past its
-// ceiling. It carries the numbers for the diagnostic log.
-type QuotaError struct{ AllocatedMiB, WantMiB int }
+// ceiling, or its architecture past that pool, named in Architecture. It
+// carries the numbers for the diagnostic log.
+type QuotaError struct {
+	AllocatedMiB, WantMiB int
+	Architecture          string
+}
 
 func (e *QuotaError) Error() string { return "account quota exceeded" }
 
@@ -249,6 +262,9 @@ func (e *QuotaError) Error() string { return "account quota exceeded" }
 func (s *Service) RunWithin(region string, spec Spec, quota Quota) (*VM, error) {
 	id := "microvm-" + newUUID()
 	now := s.clock.Now()
+	if spec.Architecture == "" {
+		spec.Architecture = "ARM_64"
+	}
 	duration := spec.MaximumDurationSeconds
 	if duration == 0 {
 		duration = MaximumDurationSeconds
@@ -260,6 +276,7 @@ func (s *Service) RunWithin(region string, spec Spec, quota Quota) (*VM, error) 
 		ImageVersion:           spec.ImageVersion,
 		State:                  StatePending,
 		MemoryMiB:              spec.MemoryMiB,
+		Architecture:           spec.Architecture,
 		StartedAt:              now,
 		LastActivity:           now,
 		IdlePolicy:             spec.IdlePolicy,
@@ -286,6 +303,9 @@ func (s *Service) RunWithin(region string, spec Spec, quota Quota) (*VM, error) 
 		allocated, live := s.allocatedLocked(region)
 		if !quota.AllowMemory(allocated, spec.MemoryMiB) || !quota.AllowMicrovm(live) {
 			return nil, &QuotaError{AllocatedMiB: allocated, WantMiB: spec.MemoryMiB}
+		}
+		if inPool := s.allocatedToLocked(region, spec.Architecture); !quota.AllowArchitectureMemory(spec.Architecture, inPool, spec.MemoryMiB) {
+			return nil, &QuotaError{AllocatedMiB: inPool, WantMiB: spec.MemoryMiB, Architecture: spec.Architecture}
 		}
 	}
 	if spec.ClientToken != "" {
@@ -365,10 +385,14 @@ var ErrTerminated = errors.New("microvm is terminated")
 // unavailable. Reading the state and then waking or recording in separate
 // calls let a suspend or terminate land in between, recording traffic on a
 // VM that was no longer serving it.
-func (s *Service) Admit(region, id string) (marker uint64, ok bool) {
+//
+// left is closed when the VM leaves the RUNNING period that admitted the
+// traffic, by suspend, terminate or anything else. It is taken under the
+// same lock as the decision, so no change of state can slip between them.
+func (s *Service) Admit(region, id string) (marker uint64, left <-chan struct{}, ok bool) {
 	vm, found := s.Get(region, id)
 	if !found {
-		return 0, false
+		return 0, nil, false
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -376,15 +400,18 @@ func (s *Service) Admit(region, id string) (marker uint64, ok bool) {
 	case StateRunning:
 	case StateSuspended:
 		if vm.IdlePolicy == nil || !vm.IdlePolicy.AutoResumeEnabled {
-			return 0, false
+			return 0, nil, false
 		}
 		s.enterRunningLocked(vm)
 	default:
-		return 0, false
+		return 0, nil, false
 	}
 	vm.LastActivity = s.clock.Now()
 	vm.Marker++
-	return vm.Marker, true
+	if vm.leftRunning == nil {
+		vm.leftRunning = make(chan struct{})
+	}
+	return vm.Marker, vm.leftRunning, true
 }
 
 // Touch records endpoint traffic: it bumps the state marker and resets the
@@ -468,6 +495,31 @@ func (s *Service) Status(region, id string) (state string, autoResume bool, ok b
 	return vm.State, vm.IdlePolicy != nil && vm.IdlePolicy.AutoResumeEnabled, true
 }
 
+// HasIngress reports whether a VM runs with the service-managed ingress
+// connector of this kind, in its own region. A VM run without ingress
+// connectors has the managed HTTP_INGRESS default, as GetMicrovm shows.
+// Only the exact managed ARN counts: another region's, or a lookalike name,
+// grants nothing.
+func (s *Service) HasIngress(region, id, kind string) bool {
+	vm, found := s.Get(region, id)
+	if !found {
+		return false
+	}
+	want := managedConnector(region, kind)
+	s.mu.Lock()
+	ingress := vm.Ingress
+	s.mu.Unlock()
+	if len(ingress) == 0 {
+		return kind == "HTTP_INGRESS"
+	}
+	for _, arn := range ingress {
+		if arn == want {
+			return true
+		}
+	}
+	return false
+}
+
 // RecordTraffic is Touch by id: the endpoint stub has resolved a VM from a
 // hostname, not from a signed control-plane request.
 func (s *Service) RecordTraffic(region, id string) (marker uint64, ok bool) {
@@ -523,6 +575,10 @@ func (s *Service) HasRunningVMsOn(region, imageArn, version string) bool {
 }
 
 func (s *Service) setStateLocked(vm *VM, state string) {
+	if vm.State == StateRunning && state != StateRunning && vm.leftRunning != nil {
+		close(vm.leftRunning)
+		vm.leftRunning = nil
+	}
 	vm.State = state
 	vm.stateSeq++
 }
@@ -739,6 +795,21 @@ func (s *Service) Allocated(region string) (memoryMiB, count int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.allocatedLocked(region)
+}
+
+// allocatedToLocked is allocatedLocked's memory for one architecture. A VM
+// from before architectures were tracked counts as ARM_64, the default.
+func (s *Service) allocatedToLocked(region, arch string) (memoryMiB int) {
+	for _, vm := range s.List(region) {
+		a := vm.Architecture
+		if a == "" {
+			a = "ARM_64"
+		}
+		if vm.State != StateTerminated && a == arch {
+			memoryMiB += vm.MemoryMiB
+		}
+	}
+	return memoryMiB
 }
 
 func (s *Service) allocatedLocked(region string) (memoryMiB, count int) {

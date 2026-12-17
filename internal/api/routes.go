@@ -12,8 +12,9 @@ package api
 import "net/http"
 
 // Route is one service operation's wire address. The table below is m80's own
-// routing truth; a test asserts it matches conformance/inventory.json exactly,
-// so the two cannot drift without CI saying so.
+// routing truth; a test asserts each route matches conformance/inventory.json,
+// so the two cannot drift without CI saying so. The inventory also holds the
+// operations m80 does not route, which health reports as pending.
 type Route struct {
 	Operation string
 	Method    string
@@ -69,6 +70,7 @@ var Routes = []Route{
 	{"CreateNetworkConnector", "POST", "/2026-04-04/network-connectors"},
 	{"ListNetworkConnectors", "GET", "/2026-04-04/network-connectors"},
 	{"GetNetworkConnector", "GET", "/2026-04-04/network-connectors/{Identifier}"},
+	{"ListNetworkConnectorVersions", "GET", "/2026-04-04/network-connectors/{Identifier}/versions"},
 	{"UpdateNetworkConnector", "PUT", "/2026-04-04/network-connectors/{Identifier}"},
 	{"DeleteNetworkConnector", "DELETE", "/2026-04-04/network-connectors/{Identifier}"},
 }

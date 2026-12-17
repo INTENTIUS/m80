@@ -1,5 +1,9 @@
 {
-  "generated": "from KubeMicroVM vendored service-2.json + aws-sdk-go-v2 cross-check, 2026-07-29",
+  "generated": "2026-12-17 from sources; findings on conformance/accepted-drift.json keep m80's value",
+  "sources": {
+    "Lambda Core": "https://raw.githubusercontent.com/boto/botocore/develop/botocore/data/lambda-core/2026-04-30/service-2.json",
+    "Lambda Microvms": "https://raw.githubusercontent.com/boto/botocore/develop/botocore/data/lambda-microvms/2025-09-09/service-2.json"
+  },
   "signingName": "lambda",
   "operations": [
     {
@@ -10,6 +14,7 @@
       "responseCode": 200,
       "errors": [
         "AccessDeniedException",
+        "ConflictException",
         "InternalServerException",
         "ResourceNotFoundException",
         "ThrottlingException",
@@ -40,6 +45,7 @@
       "responseCode": 200,
       "errors": [
         "AccessDeniedException",
+        "ConflictException",
         "InternalServerException",
         "ResourceNotFoundException",
         "ThrottlingException",
@@ -251,6 +257,7 @@
       "errors": [
         "AccessDeniedException",
         "ConflictException",
+        "InsufficientCapacityException",
         "InternalServerException",
         "ResourceNotFoundException",
         "ServiceQuotaExceededException",
@@ -362,10 +369,96 @@
       ]
     },
     {
+      "operation": "CreateRuntime",
+      "service": "Lambda Core",
+      "method": "POST",
+      "uri": "/2026-10-01/runtimes",
+      "responseCode": 202,
+      "errors": [
+        "InvalidParameterValueException",
+        "ResourceConflictException",
+        "ServiceException",
+        "ServiceQuotaExceededException",
+        "TooManyRequestsException"
+      ]
+    },
+    {
+      "operation": "CreateRuntimeAlias",
+      "service": "Lambda Core",
+      "method": "POST",
+      "uri": "/2026-10-01/runtimes/{RuntimeName}/aliases",
+      "responseCode": 201,
+      "errors": [
+        "InvalidParameterValueException",
+        "ResourceConflictException",
+        "ResourceNotFoundException",
+        "ServiceException",
+        "ServiceQuotaExceededException",
+        "TooManyRequestsException"
+      ]
+    },
+    {
+      "operation": "CreateRuntimeVersion",
+      "service": "Lambda Core",
+      "method": "POST",
+      "uri": "/2026-10-01/runtimes/{RuntimeName}/versions",
+      "responseCode": 201,
+      "errors": [
+        "InvalidParameterValueException",
+        "ResourceConflictException",
+        "ResourceNotFoundException",
+        "ServiceException",
+        "ServiceQuotaExceededException",
+        "TooManyRequestsException"
+      ]
+    },
+    {
       "operation": "DeleteNetworkConnector",
       "service": "Lambda Core",
       "method": "DELETE",
       "uri": "/2026-04-04/network-connectors/{Identifier}",
+      "responseCode": 202,
+      "errors": [
+        "InvalidParameterValueException",
+        "ResourceConflictException",
+        "ResourceNotFoundException",
+        "ServiceException",
+        "TooManyRequestsException"
+      ]
+    },
+    {
+      "operation": "DeleteRuntime",
+      "service": "Lambda Core",
+      "method": "DELETE",
+      "uri": "/2026-10-01/runtimes/{RuntimeName}",
+      "responseCode": 202,
+      "errors": [
+        "InvalidParameterValueException",
+        "ResourceConflictException",
+        "ResourceNotFoundException",
+        "ServiceException",
+        "TooManyRequestsException"
+      ]
+    },
+    {
+      "operation": "DeleteRuntimeAlias",
+      "service": "Lambda Core",
+      "method": "DELETE",
+      "uri": "/2026-10-01/runtimes/{RuntimeName}/aliases/{Name}",
+      "responseCode": 202,
+      "errors": [
+        "InvalidParameterValueException",
+        "ResourceConflictException",
+        "ResourceNotFoundException",
+        "ServiceException",
+        "TooManyRequestsException"
+      ]
+    },
+    {
+      "operation": "DeleteRuntimeVersion",
+      "service": "Lambda Core",
+      "method": "DELETE",
+      "uri": "/2026-10-01/runtimes/{RuntimeName}/versions/{Name}",
       "responseCode": 202,
       "errors": [
         "InvalidParameterValueException",
@@ -389,6 +482,58 @@
       ]
     },
     {
+      "operation": "GetRuntime",
+      "service": "Lambda Core",
+      "method": "GET",
+      "uri": "/2026-10-01/runtimes/{RuntimeName}",
+      "responseCode": 200,
+      "errors": [
+        "InvalidParameterValueException",
+        "ResourceNotFoundException",
+        "ServiceException",
+        "TooManyRequestsException"
+      ]
+    },
+    {
+      "operation": "GetRuntimeAlias",
+      "service": "Lambda Core",
+      "method": "GET",
+      "uri": "/2026-10-01/runtimes/{RuntimeName}/aliases/{Name}",
+      "responseCode": 200,
+      "errors": [
+        "InvalidParameterValueException",
+        "ResourceNotFoundException",
+        "ServiceException",
+        "TooManyRequestsException"
+      ]
+    },
+    {
+      "operation": "GetRuntimeVersion",
+      "service": "Lambda Core",
+      "method": "GET",
+      "uri": "/2026-10-01/runtimes/{RuntimeName}/versions/{Name}",
+      "responseCode": 200,
+      "errors": [
+        "InvalidParameterValueException",
+        "ResourceNotFoundException",
+        "ServiceException",
+        "TooManyRequestsException"
+      ]
+    },
+    {
+      "operation": "ListNetworkConnectorVersions",
+      "service": "Lambda Core",
+      "method": "GET",
+      "uri": "/2026-04-04/network-connectors/{Identifier}/versions",
+      "responseCode": 200,
+      "errors": [
+        "InvalidParameterValueException",
+        "ResourceNotFoundException",
+        "ServiceException",
+        "TooManyRequestsException"
+      ]
+    },
+    {
       "operation": "ListNetworkConnectors",
       "service": "Lambda Core",
       "method": "GET",
@@ -401,11 +546,106 @@
       ]
     },
     {
+      "operation": "ListRuntimeAliases",
+      "service": "Lambda Core",
+      "method": "GET",
+      "uri": "/2026-10-01/runtimes/{RuntimeName}/aliases",
+      "responseCode": 200,
+      "errors": [
+        "InvalidParameterValueException",
+        "ResourceNotFoundException",
+        "ServiceException",
+        "TooManyRequestsException"
+      ]
+    },
+    {
+      "operation": "ListRuntimeVersions",
+      "service": "Lambda Core",
+      "method": "GET",
+      "uri": "/2026-10-01/runtimes/{RuntimeName}/versions",
+      "responseCode": 200,
+      "errors": [
+        "InvalidParameterValueException",
+        "ResourceNotFoundException",
+        "ServiceException",
+        "TooManyRequestsException"
+      ]
+    },
+    {
+      "operation": "ListRuntimes",
+      "service": "Lambda Core",
+      "method": "GET",
+      "uri": "/2026-10-01/runtimes",
+      "responseCode": 200,
+      "errors": [
+        "InvalidParameterValueException",
+        "ServiceException",
+        "TooManyRequestsException"
+      ]
+    },
+    {
+      "operation": "RestoreRuntime",
+      "service": "Lambda Core",
+      "method": "POST",
+      "uri": "/2026-10-01/runtimes/{RuntimeName}/restore",
+      "responseCode": 200,
+      "errors": [
+        "InvalidParameterValueException",
+        "ResourceConflictException",
+        "ResourceNotFoundException",
+        "ServiceException",
+        "TooManyRequestsException"
+      ]
+    },
+    {
       "operation": "UpdateNetworkConnector",
       "service": "Lambda Core",
       "method": "PUT",
       "uri": "/2026-04-04/network-connectors/{Identifier}",
       "responseCode": 202,
+      "errors": [
+        "InvalidParameterValueException",
+        "NetworkConnectorLimitExceededException",
+        "ResourceConflictException",
+        "ResourceNotFoundException",
+        "ServiceException",
+        "TooManyRequestsException"
+      ]
+    },
+    {
+      "operation": "UpdateRuntime",
+      "service": "Lambda Core",
+      "method": "PUT",
+      "uri": "/2026-10-01/runtimes/{RuntimeName}",
+      "responseCode": 200,
+      "errors": [
+        "InvalidParameterValueException",
+        "ResourceConflictException",
+        "ResourceNotFoundException",
+        "ServiceException",
+        "TooManyRequestsException"
+      ]
+    },
+    {
+      "operation": "UpdateRuntimeAlias",
+      "service": "Lambda Core",
+      "method": "PUT",
+      "uri": "/2026-10-01/runtimes/{RuntimeName}/aliases/{Name}",
+      "responseCode": 200,
+      "errors": [
+        "InvalidParameterValueException",
+        "ResourceConflictException",
+        "ResourceNotFoundException",
+        "ServiceException",
+        "TooManyRequestsException"
+      ]
+    },
+    {
+      "operation": "UpdateRuntimeVersion",
+      "service": "Lambda Core",
+      "method": "PATCH",
+      "uri": "/2026-10-01/runtimes/{RuntimeName}/versions/{Name}",
+      "responseCode": 200,
       "errors": [
         "InvalidParameterValueException",
         "ResourceConflictException",
@@ -417,12 +657,40 @@
   ],
   "shapes": {
     "Lambda Core": {
+      "AssociatedComputeResourceTypesList": {
+        "type": "list",
+        "element": "ComputeResourceType",
+        "min": 1,
+        "max": 1
+      },
+      "ClientTokenString": {
+        "type": "string",
+        "min": 1,
+        "max": 64
+      },
+      "Compatibility": {
+        "type": "structure",
+        "members": {
+          "Architectures": "RuntimeArchitectureList",
+          "IntegrationModels": "IntegrationModelList",
+          "ManagedInstances": "CompatibilityPolicy"
+        }
+      },
+      "CompatibilityPolicy": {
+        "type": "string",
+        "enum": [
+          "NotSupported",
+          "Supported"
+        ]
+      },
       "ComputeResourceType": {
+        "type": "string",
         "enum": [
           "MicroVm"
         ]
       },
       "CreateNetworkConnectorRequest": {
+        "type": "structure",
         "members": {
           "ClientToken": "ClientTokenString",
           "Configuration": "NetworkConnectorConfiguration",
@@ -436,13 +704,16 @@
         ]
       },
       "CreateNetworkConnectorResponse": {
+        "type": "structure",
         "members": {
           "Arn": "NetworkConnectorArn",
           "Configuration": "NetworkConnectorConfiguration",
           "Id": "NetworkConnectorId",
           "Name": "NetworkConnectorName",
           "OperatorRole": "NetworkConnectorRoleArn",
-          "State": "NetworkConnectorState"
+          "State": "NetworkConnectorState",
+          "Version": "NetworkConnectorVersion",
+          "VersionArn": "NetworkConnectorArn"
         },
         "required": [
           "Arn",
@@ -450,22 +721,141 @@
           "Name"
         ]
       },
+      "CreateRuntimeAliasRequest": {
+        "type": "structure",
+        "members": {
+          "Description": "RuntimeAliasDescription",
+          "Name": "RuntimeAliasName",
+          "ReleaseLifecycle": "RuntimeReleaseLifecycle",
+          "RuntimeName": "RuntimeIdentifier",
+          "RuntimeVersion": "RuntimeVersionName"
+        },
+        "locations": {
+          "RuntimeName": "uri RuntimeName"
+        },
+        "required": [
+          "Name",
+          "RuntimeName",
+          "RuntimeVersion"
+        ]
+      },
+      "CreateRuntimeAliasResponse": {
+        "type": "structure",
+        "members": {
+          "Arn": "RuntimeArn",
+          "Created": "RuntimeTimestamp",
+          "Description": "RuntimeAliasDescription",
+          "LastModified": "RuntimeTimestamp",
+          "Name": "RuntimeAliasName",
+          "ReleaseLifecycle": "RuntimeReleaseLifecycle",
+          "RuntimeVersion": "RuntimeVersionName",
+          "RuntimeVersionArn": "RuntimeArn",
+          "State": "RuntimeAliasState"
+        },
+        "required": [
+          "Arn",
+          "Created",
+          "LastModified",
+          "Name",
+          "RuntimeVersion",
+          "RuntimeVersionArn",
+          "State"
+        ]
+      },
+      "CreateRuntimeRequest": {
+        "type": "structure",
+        "members": {
+          "Description": "RuntimeDescription",
+          "LicenseInfo": "RuntimeLicenseInfo",
+          "Name": "RuntimeName",
+          "ReleaseLifecycle": "RuntimeReleaseLifecycle",
+          "Tags": "TagMap"
+        },
+        "required": [
+          "Name"
+        ]
+      },
+      "CreateRuntimeResponse": {
+        "type": "structure",
+        "members": {
+          "Arn": "RuntimeArn",
+          "Created": "RuntimeTimestamp",
+          "Description": "RuntimeDescription",
+          "LastModified": "RuntimeTimestamp",
+          "LicenseInfo": "RuntimeLicenseInfo",
+          "Name": "RuntimeName",
+          "ReleaseLifecycle": "RuntimeReleaseLifecycle"
+        },
+        "required": [
+          "Arn",
+          "Created",
+          "LastModified",
+          "Name"
+        ]
+      },
+      "CreateRuntimeVersionRequest": {
+        "type": "structure",
+        "members": {
+          "DryRun": "Boolean",
+          "ImageUri": "String",
+          "Name": "RuntimeVersionName",
+          "ReleaseNotes": "String",
+          "RuntimeName": "RuntimeIdentifier"
+        },
+        "locations": {
+          "RuntimeName": "uri RuntimeName"
+        },
+        "required": [
+          "ImageUri",
+          "Name",
+          "RuntimeName"
+        ]
+      },
+      "CreateRuntimeVersionResponse": {
+        "type": "structure",
+        "members": {
+          "Arn": "RuntimeArn",
+          "Compatibility": "Compatibility",
+          "Created": "RuntimeTimestamp",
+          "LastModified": "RuntimeTimestamp",
+          "Name": "RuntimeVersionName",
+          "Platforms": "PlatformList",
+          "ReleaseNotes": "String",
+          "ResolvedUri": "String",
+          "State": "RuntimeVersionState"
+        },
+        "required": [
+          "Arn",
+          "Created",
+          "LastModified",
+          "Name",
+          "ResolvedUri",
+          "State"
+        ]
+      },
       "DeleteNetworkConnectorRequest": {
+        "type": "structure",
         "members": {
           "Identifier": "NetworkConnectorIdentifier"
+        },
+        "locations": {
+          "Identifier": "uri Identifier"
         },
         "required": [
           "Identifier"
         ]
       },
       "DeleteNetworkConnectorResponse": {
+        "type": "structure",
         "members": {
           "Arn": "NetworkConnectorArn",
           "Configuration": "NetworkConnectorConfiguration",
           "Id": "NetworkConnectorId",
           "Name": "NetworkConnectorName",
           "OperatorRole": "NetworkConnectorRoleArn",
-          "State": "NetworkConnectorState"
+          "State": "NetworkConnectorState",
+          "Version": "NetworkConnectorVersion",
+          "VersionArn": "NetworkConnectorArn"
         },
         "required": [
           "Arn",
@@ -473,15 +863,99 @@
           "Name"
         ]
       },
+      "DeleteRuntimeAliasRequest": {
+        "type": "structure",
+        "members": {
+          "Name": "RuntimeAliasName",
+          "RecoveryWindowInDays": "DeleteRuntimeAliasRequestRecoveryWindowInDaysInteger",
+          "RuntimeName": "RuntimeIdentifier"
+        },
+        "locations": {
+          "Name": "uri Name",
+          "RecoveryWindowInDays": "header x-amzn-runtime-recovery-window-in-days",
+          "RuntimeName": "uri RuntimeName"
+        },
+        "required": [
+          "Name",
+          "RuntimeName"
+        ]
+      },
+      "DeleteRuntimeAliasRequestRecoveryWindowInDaysInteger": {
+        "type": "integer",
+        "min": 7,
+        "max": 30
+      },
+      "DeleteRuntimeRequest": {
+        "type": "structure",
+        "members": {
+          "RecoveryWindowInDays": "DeleteRuntimeRequestRecoveryWindowInDaysInteger",
+          "RuntimeName": "RuntimeIdentifier"
+        },
+        "locations": {
+          "RecoveryWindowInDays": "header x-amzn-runtime-recovery-window-in-days",
+          "RuntimeName": "uri RuntimeName"
+        },
+        "required": [
+          "RuntimeName"
+        ]
+      },
+      "DeleteRuntimeRequestRecoveryWindowInDaysInteger": {
+        "type": "integer",
+        "min": 7,
+        "max": 30
+      },
+      "DeleteRuntimeVersionRequest": {
+        "type": "structure",
+        "members": {
+          "Name": "RuntimeVersionName",
+          "RecoveryWindowInDays": "DeleteRuntimeVersionRequestRecoveryWindowInDaysInteger",
+          "RuntimeName": "RuntimeIdentifier"
+        },
+        "locations": {
+          "Name": "uri Name",
+          "RecoveryWindowInDays": "header x-amzn-runtime-recovery-window-in-days",
+          "RuntimeName": "uri RuntimeName"
+        },
+        "required": [
+          "Name",
+          "RuntimeName"
+        ]
+      },
+      "DeleteRuntimeVersionRequestRecoveryWindowInDaysInteger": {
+        "type": "integer",
+        "min": 7,
+        "max": 30
+      },
+      "ElasticIpConfiguration": {
+        "type": "structure",
+        "members": {
+          "Type": "ElasticIpType"
+        },
+        "required": [
+          "Type"
+        ]
+      },
+      "ElasticIpType": {
+        "type": "string",
+        "enum": [
+          "None",
+          "ServiceManaged"
+        ]
+      },
       "GetNetworkConnectorRequest": {
+        "type": "structure",
         "members": {
           "Identifier": "NetworkConnectorIdentifier"
+        },
+        "locations": {
+          "Identifier": "uri Identifier"
         },
         "required": [
           "Identifier"
         ]
       },
       "GetNetworkConnectorResponse": {
+        "type": "structure",
         "members": {
           "Arn": "NetworkConnectorArn",
           "Configuration": "NetworkConnectorConfiguration",
@@ -490,12 +964,15 @@
           "LastUpdateStatus": "NetworkConnectorLastUpdateStatus",
           "LastUpdateStatusReason": "NetworkConnectorLastUpdateStatusReason",
           "LastUpdateStatusReasonCode": "NetworkConnectorLastUpdateStatusReasonCode",
+          "LatestVersion": "NetworkConnectorVersion",
+          "LatestVersionArn": "NetworkConnectorArn",
           "Name": "NetworkConnectorName",
           "OperatorRole": "NetworkConnectorRoleArn",
           "State": "NetworkConnectorState",
           "StateReason": "String",
           "StateReasonCode": "NetworkConnectorStateReasonCode",
-          "Version": "NetworkConnectorVersion"
+          "Version": "NetworkConnectorVersion",
+          "VersionArn": "NetworkConnectorArn"
         },
         "required": [
           "Arn",
@@ -503,20 +980,178 @@
           "Name"
         ]
       },
+      "GetRuntimeAliasRequest": {
+        "type": "structure",
+        "members": {
+          "Name": "RuntimeAliasName",
+          "RuntimeName": "RuntimeIdentifier"
+        },
+        "locations": {
+          "Name": "uri Name",
+          "RuntimeName": "uri RuntimeName"
+        },
+        "required": [
+          "Name",
+          "RuntimeName"
+        ]
+      },
+      "GetRuntimeAliasResponse": {
+        "type": "structure",
+        "members": {
+          "Arn": "RuntimeArn",
+          "Compatibility": "Compatibility",
+          "Created": "RuntimeTimestamp",
+          "Description": "RuntimeAliasDescription",
+          "LastModified": "RuntimeTimestamp",
+          "Name": "RuntimeAliasName",
+          "PendingDeletionAt": "RuntimeTimestamp",
+          "ReleaseLifecycle": "RuntimeReleaseLifecycle",
+          "RuntimeVersion": "RuntimeVersionName",
+          "RuntimeVersionArn": "RuntimeArn",
+          "State": "RuntimeAliasState"
+        },
+        "required": [
+          "Arn",
+          "Created",
+          "LastModified",
+          "Name",
+          "RuntimeVersion",
+          "RuntimeVersionArn",
+          "State"
+        ]
+      },
+      "GetRuntimeRequest": {
+        "type": "structure",
+        "members": {
+          "RuntimeName": "RuntimeIdentifier"
+        },
+        "locations": {
+          "RuntimeName": "uri RuntimeName"
+        },
+        "required": [
+          "RuntimeName"
+        ]
+      },
+      "GetRuntimeResponse": {
+        "type": "structure",
+        "members": {
+          "Arn": "RuntimeArn",
+          "Created": "RuntimeTimestamp",
+          "Description": "RuntimeDescription",
+          "Id": "String",
+          "LastModified": "RuntimeTimestamp",
+          "LicenseInfo": "RuntimeLicenseInfo",
+          "Name": "RuntimeName",
+          "PendingDeletionAt": "RuntimeTimestamp",
+          "ReleaseLifecycle": "RuntimeReleaseLifecycle",
+          "State": "RuntimeState"
+        },
+        "required": [
+          "Arn",
+          "Created",
+          "LastModified",
+          "Name"
+        ]
+      },
+      "GetRuntimeVersionRequest": {
+        "type": "structure",
+        "members": {
+          "Name": "RuntimeVersionName",
+          "RuntimeName": "RuntimeIdentifier"
+        },
+        "locations": {
+          "Name": "uri Name",
+          "RuntimeName": "uri RuntimeName"
+        },
+        "required": [
+          "Name",
+          "RuntimeName"
+        ]
+      },
+      "GetRuntimeVersionResponse": {
+        "type": "structure",
+        "members": {
+          "Arn": "RuntimeArn",
+          "Compatibility": "Compatibility",
+          "Created": "RuntimeTimestamp",
+          "LastModified": "RuntimeTimestamp",
+          "Name": "RuntimeVersionName",
+          "PendingDeletionAt": "RuntimeTimestamp",
+          "Platforms": "PlatformList",
+          "ReleaseNotes": "String",
+          "ResolvedUri": "String",
+          "State": "RuntimeVersionState"
+        },
+        "required": [
+          "Arn",
+          "Created",
+          "LastModified",
+          "Name",
+          "ResolvedUri",
+          "State"
+        ]
+      },
+      "IntegrationModel": {
+        "type": "string",
+        "enum": [
+          "RuntimeAPI"
+        ]
+      },
+      "IntegrationModelList": {
+        "type": "list",
+        "element": "IntegrationModel"
+      },
       "InvalidParameterValueException": {
+        "type": "structure",
         "members": {
           "Type": "String",
           "message": "String"
-        }
+        },
+        "httpStatus": 400
+      },
+      "ListNetworkConnectorVersionsRequest": {
+        "type": "structure",
+        "members": {
+          "Identifier": "NetworkConnectorIdentifier",
+          "Marker": "String",
+          "MaxItems": "MaxHundredListItems",
+          "State": "NetworkConnectorState"
+        },
+        "locations": {
+          "Identifier": "uri Identifier",
+          "Marker": "querystring Marker",
+          "MaxItems": "querystring MaxItems",
+          "State": "querystring State"
+        },
+        "required": [
+          "Identifier"
+        ]
+      },
+      "ListNetworkConnectorVersionsResponse": {
+        "type": "structure",
+        "members": {
+          "NetworkConnectorVersions": "NetworkConnectorVersionsList",
+          "NextMarker": "String"
+        },
+        "required": [
+          "NetworkConnectorVersions"
+        ]
       },
       "ListNetworkConnectorsRequest": {
+        "type": "structure",
         "members": {
           "Marker": "String",
           "MaxItems": "MaxHundredListItems",
           "State": "NetworkConnectorState"
+        },
+        "locations": {
+          "Marker": "querystring Marker",
+          "MaxItems": "querystring MaxItems",
+          "State": "querystring State"
         }
       },
       "ListNetworkConnectorsResponse": {
+        "type": "structure",
         "members": {
           "NetworkConnectors": "NetworkConnectorsList",
           "NextMarker": "String"
@@ -525,12 +1160,124 @@
           "NetworkConnectors"
         ]
       },
-      "NetworkConnectorConfiguration": {
+      "ListRuntimeAliasesRequest": {
+        "type": "structure",
         "members": {
-          "VpcEgressConfiguration": "NetworkConnectorVpcEgressConfiguration"
+          "MaxResults": "ListRuntimeAliasesRequestMaxResultsInteger",
+          "NextToken": "String",
+          "RuntimeName": "RuntimeIdentifier"
+        },
+        "locations": {
+          "MaxResults": "querystring maxResults",
+          "NextToken": "querystring nextToken",
+          "RuntimeName": "uri RuntimeName"
+        },
+        "required": [
+          "RuntimeName"
+        ]
+      },
+      "ListRuntimeAliasesRequestMaxResultsInteger": {
+        "type": "integer",
+        "min": 1,
+        "max": 100
+      },
+      "ListRuntimeAliasesResponse": {
+        "type": "structure",
+        "members": {
+          "Items": "RuntimeAliasList",
+          "NextToken": "String"
+        },
+        "required": [
+          "Items"
+        ]
+      },
+      "ListRuntimeVersionsRequest": {
+        "type": "structure",
+        "members": {
+          "MaxResults": "ListRuntimeVersionsRequestMaxResultsInteger",
+          "NextToken": "String",
+          "RuntimeName": "RuntimeIdentifier"
+        },
+        "locations": {
+          "MaxResults": "querystring maxResults",
+          "NextToken": "querystring nextToken",
+          "RuntimeName": "uri RuntimeName"
+        },
+        "required": [
+          "RuntimeName"
+        ]
+      },
+      "ListRuntimeVersionsRequestMaxResultsInteger": {
+        "type": "integer",
+        "min": 1,
+        "max": 100
+      },
+      "ListRuntimeVersionsResponse": {
+        "type": "structure",
+        "members": {
+          "Items": "RuntimeVersionList",
+          "NextToken": "String"
+        },
+        "required": [
+          "Items"
+        ]
+      },
+      "ListRuntimesRequest": {
+        "type": "structure",
+        "members": {
+          "MaxResults": "ListRuntimesRequestMaxResultsInteger",
+          "NextToken": "String"
+        },
+        "locations": {
+          "MaxResults": "querystring maxResults",
+          "NextToken": "querystring nextToken"
         }
       },
+      "ListRuntimesRequestMaxResultsInteger": {
+        "type": "integer",
+        "min": 1,
+        "max": 100
+      },
+      "ListRuntimesResponse": {
+        "type": "structure",
+        "members": {
+          "Items": "RuntimeList",
+          "NextToken": "String"
+        },
+        "required": [
+          "Items"
+        ]
+      },
+      "MaxHundredListItems": {
+        "type": "integer",
+        "min": 1,
+        "max": 100
+      },
+      "NetworkConnectorArn": {
+        "type": "string",
+        "min": 1,
+        "max": 140,
+        "pattern": "(arn:aws[a-zA-Z-]*:lambda:(eusc-)?[a-z]{2}((-gov)|(-iso([a-z]?)))?-[a-z]+-\\d{1}:\\d{12}:network-connector:[a-zA-Z0-9-_]+(:[1-9][0-9]*)?)"
+      },
+      "NetworkConnectorConfiguration": {
+        "type": "structure",
+        "members": {
+          "VpcEgressConfiguration": "NetworkConnectorVpcEgressConfiguration"
+        },
+        "union": true
+      },
+      "NetworkConnectorId": {
+        "type": "string",
+        "min": 1,
+        "max": 140
+      },
+      "NetworkConnectorIdentifier": {
+        "type": "string",
+        "min": 1,
+        "max": 140
+      },
       "NetworkConnectorLastUpdateStatus": {
+        "type": "string",
         "enum": [
           "Failed",
           "InProgress",
@@ -538,23 +1285,53 @@
         ]
       },
       "NetworkConnectorLastUpdateStatusReasonCode": {
+        "type": "string",
         "enum": [
           "DisallowedByVpcEncryptionControl",
           "Ec2RequestLimitExceeded",
           "InsufficientRolePermissions",
           "InternalError",
+          "InternetGatewayNotAttached",
           "InvalidSecurityGroup",
           "InvalidSubnet",
+          "SecurityGroupsPerInterfaceLimitExceeded",
           "SubnetOutOfIPAddresses"
         ]
       },
       "NetworkConnectorLimitExceededException": {
+        "type": "structure",
         "members": {
           "Type": "String",
           "message": "String"
-        }
+        },
+        "httpStatus": 400
+      },
+      "NetworkConnectorName": {
+        "type": "string",
+        "min": 1,
+        "max": 140,
+        "pattern": "(arn:aws[a-zA-Z-]*:lambda:(eusc-)?[a-z]{2}((-gov)|(-iso([a-z]?)))?-[a-z]+-\\d{1}:\\d{12}:network-connector:[a-zA-Z0-9-_]+(:[1-9][0-9]*)?)|[a-zA-Z0-9_-]{1,64}"
+      },
+      "NetworkConnectorRoleArn": {
+        "type": "string",
+        "min": 0,
+        "max": 10000,
+        "pattern": "arn:(aws[a-zA-Z-]*)?:iam::\\d{12}:role/?[a-zA-Z_0-9+=,.@\\-_/]+"
+      },
+      "NetworkConnectorSecurityGroupId": {
+        "type": "string",
+        "min": 0,
+        "max": 1024,
+        "pattern": "sg-[0-9a-zA-Z]*"
+      },
+      "NetworkConnectorSecurityGroupIds": {
+        "type": "list",
+        "element": "NetworkConnectorSecurityGroupId",
+        "min": 0,
+        "max": 16
       },
       "NetworkConnectorState": {
+        "type": "string",
         "enum": [
           "ACTIVE",
           "DELETE_FAILED",
@@ -565,21 +1342,39 @@
         ]
       },
       "NetworkConnectorStateReasonCode": {
+        "type": "string",
         "enum": [
           "DisallowedByVpcEncryptionControl",
           "Ec2RequestLimitExceeded",
           "InsufficientRolePermissions",
           "InternalError",
+          "InternetGatewayNotAttached",
           "InvalidSecurityGroup",
           "InvalidSubnet",
+          "SecurityGroupsPerInterfaceLimitExceeded",
           "SubnetOutOfIPAddresses"
         ]
       },
+      "NetworkConnectorSubnetId": {
+        "type": "string",
+        "min": 0,
+        "max": 1024,
+        "pattern": "subnet-[0-9a-z]*"
+      },
+      "NetworkConnectorSubnetIds": {
+        "type": "list",
+        "element": "NetworkConnectorSubnetId",
+        "min": 1,
+        "max": 16
+      },
       "NetworkConnectorSummary": {
+        "type": "structure",
         "members": {
           "Arn": "NetworkConnectorArn",
           "Id": "NetworkConnectorId",
           "LastModified": "CoreTimestamp",
+          "LatestVersion": "NetworkConnectorVersion",
+          "LatestVersionArn": "NetworkConnectorArn",
           "Name": "NetworkConnectorName",
           "State": "NetworkConnectorState",
           "Type": "NetworkConnectorType"
@@ -591,44 +1386,367 @@
           "Type"
         ]
       },
+      "NetworkConnectorTagKey": {
+        "type": "string",
+        "min": 1,
+        "max": 128,
+        "pattern": "([\\p{L}\\p{Z}\\p{N}_.:/=+\\-@]*)"
+      },
+      "NetworkConnectorTagValue": {
+        "type": "string",
+        "min": 0,
+        "max": 256,
+        "pattern": "([\\p{L}\\p{Z}\\p{N}_.:/=+\\-@]*)"
+      },
+      "NetworkConnectorTags": {
+        "type": "map",
+        "key": "NetworkConnectorTagKey",
+        "value": "NetworkConnectorTagValue"
+      },
       "NetworkConnectorType": {
+        "type": "string",
         "enum": [
           "VPC_EGRESS"
         ]
       },
+      "NetworkConnectorVersion": {
+        "type": "long",
+        "min": 1
+      },
+      "NetworkConnectorVersionSummary": {
+        "type": "structure",
+        "members": {
+          "Arn": "NetworkConnectorArn",
+          "Id": "NetworkConnectorId",
+          "LastModified": "CoreTimestamp",
+          "Name": "NetworkConnectorName",
+          "State": "NetworkConnectorState",
+          "StateReason": "String",
+          "StateReasonCode": "NetworkConnectorStateReasonCode",
+          "Version": "NetworkConnectorVersion",
+          "VersionArn": "NetworkConnectorArn"
+        },
+        "required": [
+          "Arn",
+          "Id",
+          "Name",
+          "State",
+          "Version",
+          "VersionArn"
+        ]
+      },
+      "NetworkConnectorVersionsList": {
+        "type": "list",
+        "element": "NetworkConnectorVersionSummary",
+        "min": 0,
+        "max": 100
+      },
       "NetworkConnectorVpcEgressConfiguration": {
+        "type": "structure",
         "members": {
           "AssociatedComputeResourceTypes": "AssociatedComputeResourceTypesList",
+          "ElasticIpConfiguration": "ElasticIpConfiguration",
           "NetworkProtocol": "NetworkProtocol",
           "SecurityGroupIds": "NetworkConnectorSecurityGroupIds",
           "SubnetIds": "NetworkConnectorSubnetIds"
         }
       },
+      "NetworkConnectorsList": {
+        "type": "list",
+        "element": "NetworkConnectorSummary",
+        "min": 0,
+        "max": 50
+      },
       "NetworkProtocol": {
+        "type": "string",
         "enum": [
           "DualStack",
           "IPv4"
         ]
       },
+      "Platform": {
+        "type": "structure",
+        "members": {
+          "Architecture": "String",
+          "Digest": "String",
+          "Os": "String"
+        },
+        "required": [
+          "Architecture",
+          "Digest",
+          "Os"
+        ]
+      },
+      "PlatformList": {
+        "type": "list",
+        "element": "Platform"
+      },
       "ResourceConflictException": {
+        "type": "structure",
         "members": {
           "Type": "String",
           "message": "String"
-        }
+        },
+        "httpStatus": 409
       },
       "ResourceNotFoundException": {
+        "type": "structure",
         "members": {
           "Message": "String",
           "Type": "String"
+        },
+        "httpStatus": 404
+      },
+      "RestoreRuntimeRequest": {
+        "type": "structure",
+        "members": {
+          "RuntimeAlias": "RuntimeAliasName",
+          "RuntimeName": "RuntimeIdentifier",
+          "RuntimeVersion": "RuntimeVersionName"
+        },
+        "locations": {
+          "RuntimeAlias": "querystring RuntimeAlias",
+          "RuntimeName": "uri RuntimeName",
+          "RuntimeVersion": "querystring RuntimeVersion"
+        },
+        "required": [
+          "RuntimeName"
+        ]
+      },
+      "RestoreRuntimeResponse": {
+        "type": "structure",
+        "members": {
+          "Arn": "RuntimeArn",
+          "LastModified": "RuntimeTimestamp",
+          "RuntimeAlias": "RuntimeAliasName",
+          "RuntimeName": "RuntimeIdentifier",
+          "RuntimeVersion": "RuntimeVersionName",
+          "State": "RuntimeState"
+        },
+        "required": [
+          "Arn",
+          "LastModified",
+          "RuntimeName",
+          "State"
+        ]
+      },
+      "RuntimeAliasDescription": {
+        "type": "string",
+        "min": 0,
+        "max": 1024,
+        "pattern": "[^\\p{C}]*"
+      },
+      "RuntimeAliasInfo": {
+        "type": "structure",
+        "members": {
+          "Arn": "RuntimeArn",
+          "Compatibility": "Compatibility",
+          "Created": "RuntimeTimestamp",
+          "Description": "RuntimeAliasDescription",
+          "LastModified": "RuntimeTimestamp",
+          "Name": "RuntimeAliasName",
+          "PendingDeletionAt": "RuntimeTimestamp",
+          "ReleaseLifecycle": "RuntimeReleaseLifecycle",
+          "RuntimeVersion": "RuntimeVersionName",
+          "RuntimeVersionArn": "RuntimeArn",
+          "State": "RuntimeAliasState"
+        },
+        "required": [
+          "Arn",
+          "Created",
+          "LastModified",
+          "Name",
+          "RuntimeVersion",
+          "RuntimeVersionArn",
+          "State"
+        ]
+      },
+      "RuntimeAliasList": {
+        "type": "list",
+        "element": "RuntimeAliasInfo"
+      },
+      "RuntimeAliasName": {
+        "type": "string",
+        "min": 1,
+        "max": 128,
+        "pattern": "[A-Za-z0-9_]([A-Za-z0-9_.-]{0,126}[A-Za-z0-9_])?"
+      },
+      "RuntimeAliasState": {
+        "type": "string",
+        "enum": [
+          "ACTIVE",
+          "CREATING",
+          "DELETING",
+          "PENDING_DELETION",
+          "UPDATING"
+        ]
+      },
+      "RuntimeArchitecture": {
+        "type": "string",
+        "enum": [
+          "arm64",
+          "x86_64"
+        ]
+      },
+      "RuntimeArchitectureList": {
+        "type": "list",
+        "element": "RuntimeArchitecture"
+      },
+      "RuntimeArn": {
+        "type": "string",
+        "min": 48,
+        "max": 2048,
+        "pattern": "arn:(aws[a-zA-Z-]*):lambda:(eusc-)?[a-z]{2}((-gov)|(-iso([a-z]?)))?-[a-z]+-\\d{1}:\\d{12}:runtime/[a-z0-9]([a-z0-9_.-]{0,126})?[a-z0-9](/(version|alias)/[^/]{1,128})?"
+      },
+      "RuntimeDescription": {
+        "type": "string",
+        "min": 0,
+        "max": 1024
+      },
+      "RuntimeIdentifier": {
+        "type": "string",
+        "min": 2,
+        "max": 2048,
+        "pattern": "(arn:(aws[a-zA-Z-]*):lambda:(eusc-)?[a-z]{2}((-gov)|(-iso([a-z]?)))?-[a-z]+-\\d{1}:\\d{12}:runtime/)?[a-z0-9]([a-z0-9_.-]{0,126})?[a-z0-9]"
+      },
+      "RuntimeInfo": {
+        "type": "structure",
+        "members": {
+          "Arn": "RuntimeArn",
+          "Created": "RuntimeTimestamp",
+          "Description": "RuntimeDescription",
+          "LastModified": "RuntimeTimestamp",
+          "LicenseInfo": "RuntimeLicenseInfo",
+          "Name": "RuntimeName",
+          "PendingDeletionAt": "RuntimeTimestamp",
+          "ReleaseLifecycle": "RuntimeReleaseLifecycle",
+          "State": "RuntimeState"
+        },
+        "required": [
+          "Arn",
+          "Created",
+          "LastModified",
+          "Name"
+        ]
+      },
+      "RuntimeLicenseInfo": {
+        "type": "string",
+        "min": 0,
+        "max": 1024
+      },
+      "RuntimeLifecycleDate": {
+        "type": "string",
+        "min": 10,
+        "max": 10,
+        "pattern": "\\d{4}-\\d{2}-\\d{2}"
+      },
+      "RuntimeList": {
+        "type": "list",
+        "element": "RuntimeInfo"
+      },
+      "RuntimeName": {
+        "type": "string",
+        "min": 2,
+        "max": 128,
+        "pattern": "[a-z0-9]([a-z0-9_.-]{0,126})?[a-z0-9]"
+      },
+      "RuntimeReleaseLifecycle": {
+        "type": "structure",
+        "members": {
+          "DeprecationDate": "RuntimeLifecycleDate",
+          "FunctionCreateBlockDate": "RuntimeLifecycleDate",
+          "FunctionUpdateBlockDate": "RuntimeLifecycleDate",
+          "ReleaseState": "RuntimeReleaseState"
         }
+      },
+      "RuntimeReleaseState": {
+        "type": "string",
+        "enum": [
+          "DEPRECATED",
+          "GA",
+          "PREVIEW"
+        ]
+      },
+      "RuntimeState": {
+        "type": "string",
+        "enum": [
+          "ACTIVE",
+          "DELETING",
+          "FAILED",
+          "PENDING_DELETION"
+        ]
+      },
+      "RuntimeTimestamp": {
+        "type": "string",
+        "min": 1,
+        "max": 64
+      },
+      "RuntimeVersionInfo": {
+        "type": "structure",
+        "members": {
+          "Arn": "RuntimeArn",
+          "Compatibility": "Compatibility",
+          "Created": "RuntimeTimestamp",
+          "LastModified": "RuntimeTimestamp",
+          "Name": "RuntimeVersionName",
+          "PendingDeletionAt": "RuntimeTimestamp",
+          "ReleaseNotes": "String",
+          "ResolvedUri": "String",
+          "State": "RuntimeVersionState"
+        },
+        "required": [
+          "Arn",
+          "Created",
+          "LastModified",
+          "Name",
+          "ResolvedUri",
+          "State"
+        ]
+      },
+      "RuntimeVersionList": {
+        "type": "list",
+        "element": "RuntimeVersionInfo"
+      },
+      "RuntimeVersionName": {
+        "type": "string",
+        "min": 1,
+        "max": 128,
+        "pattern": "[A-Za-z0-9_]([A-Za-z0-9_.-]{0,126}[A-Za-z0-9_])?"
+      },
+      "RuntimeVersionState": {
+        "type": "string",
+        "enum": [
+          "ACTIVE",
+          "CREATING",
+          "DELETING",
+          "FAILED",
+          "PENDING_DELETION"
+        ]
       },
       "ServiceException": {
+        "type": "structure",
         "members": {
           "Message": "String",
           "Type": "String"
-        }
+        },
+        "httpStatus": 500,
+        "fault": true
+      },
+      "ServiceQuotaExceededException": {
+        "type": "structure",
+        "members": {
+          "Message": "String",
+          "Type": "String"
+        },
+        "httpStatus": 402
+      },
+      "TagMap": {
+        "type": "map",
+        "key": "String",
+        "value": "String"
       },
       "ThrottleReason": {
+        "type": "string",
         "enum": [
           "CallerRateLimitExceeded",
           "ConcurrentInvocationLimitExceeded",
@@ -639,25 +1757,35 @@
         ]
       },
       "TooManyRequestsException": {
+        "type": "structure",
         "members": {
           "Reason": "ThrottleReason",
           "Type": "String",
           "message": "String",
           "retryAfterSeconds": "String"
-        }
+        },
+        "locations": {
+          "retryAfterSeconds": "header Retry-After"
+        },
+        "httpStatus": 429
       },
       "UpdateNetworkConnectorRequest": {
+        "type": "structure",
         "members": {
           "ClientToken": "ClientTokenString",
           "Configuration": "NetworkConnectorConfiguration",
           "Identifier": "NetworkConnectorIdentifier",
           "OperatorRole": "NetworkConnectorRoleArn"
         },
+        "locations": {
+          "Identifier": "uri Identifier"
+        },
         "required": [
           "Identifier"
         ]
       },
       "UpdateNetworkConnectorResponse": {
+        "type": "structure",
         "members": {
           "Arn": "NetworkConnectorArn",
           "Configuration": "NetworkConnectorConfiguration",
@@ -667,28 +1795,163 @@
           "LastUpdateStatusReason": "NetworkConnectorLastUpdateStatusReason",
           "Name": "NetworkConnectorName",
           "OperatorRole": "NetworkConnectorRoleArn",
-          "State": "NetworkConnectorState"
+          "State": "NetworkConnectorState",
+          "Version": "NetworkConnectorVersion",
+          "VersionArn": "NetworkConnectorArn"
         },
         "required": [
           "Arn",
           "Id",
           "Name"
         ]
+      },
+      "UpdateRuntimeAliasRequest": {
+        "type": "structure",
+        "members": {
+          "Description": "RuntimeAliasDescription",
+          "Name": "RuntimeAliasName",
+          "ReleaseLifecycle": "RuntimeReleaseLifecycle",
+          "RuntimeName": "RuntimeIdentifier",
+          "RuntimeVersion": "RuntimeVersionName"
+        },
+        "locations": {
+          "Name": "uri Name",
+          "RuntimeName": "uri RuntimeName"
+        },
+        "required": [
+          "Name",
+          "RuntimeName",
+          "RuntimeVersion"
+        ]
+      },
+      "UpdateRuntimeAliasResponse": {
+        "type": "structure",
+        "members": {
+          "Arn": "RuntimeArn",
+          "Compatibility": "Compatibility",
+          "Created": "RuntimeTimestamp",
+          "Description": "RuntimeAliasDescription",
+          "LastModified": "RuntimeTimestamp",
+          "Name": "RuntimeAliasName",
+          "ReleaseLifecycle": "RuntimeReleaseLifecycle",
+          "RuntimeName": "RuntimeIdentifier",
+          "RuntimeVersion": "RuntimeVersionName",
+          "RuntimeVersionArn": "RuntimeArn",
+          "State": "RuntimeAliasState"
+        },
+        "required": [
+          "Arn",
+          "Created",
+          "LastModified",
+          "Name",
+          "RuntimeName",
+          "RuntimeVersion",
+          "RuntimeVersionArn",
+          "State"
+        ]
+      },
+      "UpdateRuntimeRequest": {
+        "type": "structure",
+        "members": {
+          "Description": "RuntimeDescription",
+          "LicenseInfo": "RuntimeLicenseInfo",
+          "ReleaseLifecycle": "RuntimeReleaseLifecycle",
+          "RuntimeName": "RuntimeIdentifier"
+        },
+        "locations": {
+          "RuntimeName": "uri RuntimeName"
+        },
+        "required": [
+          "RuntimeName"
+        ]
+      },
+      "UpdateRuntimeResponse": {
+        "type": "structure",
+        "members": {
+          "Arn": "RuntimeArn",
+          "Created": "RuntimeTimestamp",
+          "Description": "RuntimeDescription",
+          "LastModified": "RuntimeTimestamp",
+          "LicenseInfo": "RuntimeLicenseInfo",
+          "Name": "RuntimeName",
+          "ReleaseLifecycle": "RuntimeReleaseLifecycle"
+        },
+        "required": [
+          "Arn",
+          "Created",
+          "LastModified",
+          "Name"
+        ]
+      },
+      "UpdateRuntimeVersionRequest": {
+        "type": "structure",
+        "members": {
+          "Name": "RuntimeVersionName",
+          "ReleaseNotes": "String",
+          "RuntimeName": "RuntimeIdentifier"
+        },
+        "locations": {
+          "Name": "uri Name",
+          "RuntimeName": "uri RuntimeName"
+        },
+        "required": [
+          "Name",
+          "ReleaseNotes",
+          "RuntimeName"
+        ]
+      },
+      "UpdateRuntimeVersionResponse": {
+        "type": "structure",
+        "members": {
+          "Arn": "RuntimeArn",
+          "Compatibility": "Compatibility",
+          "Created": "RuntimeTimestamp",
+          "LastModified": "RuntimeTimestamp",
+          "Name": "RuntimeVersionName",
+          "Platforms": "PlatformList",
+          "ReleaseNotes": "String",
+          "ResolvedUri": "String",
+          "State": "RuntimeVersionState"
+        },
+        "required": [
+          "Arn",
+          "Created",
+          "LastModified",
+          "Name",
+          "ResolvedUri",
+          "State"
+        ]
       }
     },
     "Lambda Microvms": {
       "AccessDeniedException": {
+        "type": "structure",
         "members": {
           "message": "String"
-        }
+        },
+        "httpStatus": 403
       },
       "Architecture": {
+        "type": "string",
         "enum": [
           "ARM_64",
           "X86_64"
         ]
       },
+      "AuthTokenKey": {
+        "type": "string",
+        "min": 1,
+        "max": 256,
+        "pattern": "[^\\s]+"
+      },
+      "AuthTokenValue": {
+        "type": "string",
+        "min": 0,
+        "max": 8000,
+        "sensitive": true
+      },
       "BuildState": {
+        "type": "string",
         "enum": [
           "FAILED",
           "IN_PROGRESS",
@@ -697,34 +1960,60 @@
         ]
       },
       "Capability": {
+        "type": "string",
         "enum": [
           "ALL"
         ]
       },
+      "CapabilityList": {
+        "type": "list",
+        "element": "Capability"
+      },
       "Chipset": {
+        "type": "string",
         "enum": [
-          "GRAVITON"
+          "GRAVITON",
+          "INTEL"
         ]
       },
       "CloudWatchLogging": {
+        "type": "structure",
         "members": {
           "logGroup": "CloudWatchLoggingLogGroupString",
           "logStream": "CloudWatchLoggingLogStreamString"
         }
       },
+      "CloudWatchLoggingLogGroupString": {
+        "type": "string",
+        "min": 1,
+        "max": 512,
+        "pattern": "[a-zA-Z0-9_\\-/.#]+"
+      },
+      "CloudWatchLoggingLogStreamString": {
+        "type": "string",
+        "min": 1,
+        "max": 512,
+        "pattern": "[^:*]*"
+      },
       "CodeArtifact": {
+        "type": "structure",
         "members": {
           "uri": "NonBlankString"
-        }
+        },
+        "union": true
       },
       "ConflictException": {
+        "type": "structure",
         "members": {
           "message": "String",
           "resourceId": "String",
           "resourceType": "String"
-        }
+        },
+        "retryable": "retryable",
+        "httpStatus": 409
       },
       "CpuConfiguration": {
+        "type": "structure",
         "members": {
           "architecture": "Architecture"
         },
@@ -732,11 +2021,19 @@
           "architecture"
         ]
       },
+      "CpuConfigurationList": {
+        "type": "list",
+        "element": "CpuConfiguration"
+      },
       "CreateMicrovmAuthTokenRequest": {
+        "type": "structure",
         "members": {
           "allowedPorts": "ListOfPortSpecification",
           "expirationInMinutes": "PositiveInteger",
           "microvmIdentifier": "MicrovmIdentifier"
+        },
+        "locations": {
+          "microvmIdentifier": "uri microvmIdentifier"
         },
         "required": [
           "allowedPorts",
@@ -745,6 +2042,7 @@
         ]
       },
       "CreateMicrovmAuthTokenResponse": {
+        "type": "structure",
         "members": {
           "authToken": "TokenParts"
         },
@@ -753,6 +2051,7 @@
         ]
       },
       "CreateMicrovmImageRequest": {
+        "type": "structure",
         "members": {
           "additionalOsCapabilities": "CapabilityList",
           "baseImageArn": "NonBlankString",
@@ -765,6 +2064,7 @@
           "egressNetworkConnectors": "CreateMicrovmImageRequestEgressNetworkConnectorsList",
           "environmentVariables": "EnvironmentVariableMap",
           "hooks": "Hooks",
+          "kmsKeyIdentifier": "KmsKeyIdentifier",
           "logging": "Logging",
           "name": "ImageName",
           "resources": "ResourcesList",
@@ -777,7 +2077,19 @@
           "name"
         ]
       },
+      "CreateMicrovmImageRequestClientTokenString": {
+        "type": "string",
+        "min": 1,
+        "max": 128
+      },
+      "CreateMicrovmImageRequestEgressNetworkConnectorsList": {
+        "type": "list",
+        "element": "NetworkConnector",
+        "min": 0,
+        "max": 1
+      },
       "CreateMicrovmImageResponse": {
+        "type": "structure",
         "members": {
           "additionalOsCapabilities": "CapabilityList",
           "baseImageArn": "NonBlankString",
@@ -792,6 +2104,7 @@
           "hooks": "Hooks",
           "imageArn": "NonBlankString",
           "imageVersion": "NonBlankString",
+          "kmsKeyIdentifier": "KmsKeyIdentifier",
           "latestActiveImageVersion": "NonBlankString",
           "latestFailedImageVersion": "NonBlankString",
           "logging": "Logging",
@@ -812,10 +2125,20 @@
           "state"
         ]
       },
+      "CreateMicrovmImageResponseEgressNetworkConnectorsList": {
+        "type": "list",
+        "element": "NetworkConnector",
+        "min": 0,
+        "max": 1
+      },
       "CreateMicrovmShellAuthTokenRequest": {
+        "type": "structure",
         "members": {
           "expirationInMinutes": "PositiveInteger",
           "microvmIdentifier": "MicrovmIdentifier"
+        },
+        "locations": {
+          "microvmIdentifier": "uri microvmIdentifier"
         },
         "required": [
           "expirationInMinutes",
@@ -823,6 +2146,7 @@
         ]
       },
       "CreateMicrovmShellAuthTokenResponse": {
+        "type": "structure",
         "members": {
           "authToken": "TokenParts"
         },
@@ -831,14 +2155,19 @@
         ]
       },
       "DeleteMicrovmImageInput": {
+        "type": "structure",
         "members": {
           "imageIdentifier": "MicrovmImageIdentifier"
+        },
+        "locations": {
+          "imageIdentifier": "uri imageIdentifier"
         },
         "required": [
           "imageIdentifier"
         ]
       },
       "DeleteMicrovmImageOutput": {
+        "type": "structure",
         "members": {
           "imageIdentifier": "MicrovmImageIdentifier",
           "state": "MicrovmImageState"
@@ -849,9 +2178,14 @@
         ]
       },
       "DeleteMicrovmImageVersionInput": {
+        "type": "structure",
         "members": {
           "imageIdentifier": "MicrovmImageIdentifier",
           "imageVersion": "NonBlankString"
+        },
+        "locations": {
+          "imageIdentifier": "uri imageIdentifier",
+          "imageVersion": "uri imageVersion"
         },
         "required": [
           "imageIdentifier",
@@ -859,6 +2193,7 @@
         ]
       },
       "DeleteMicrovmImageVersionOutput": {
+        "type": "structure",
         "members": {
           "imageIdentifier": "MicrovmImageIdentifier",
           "imageVersion": "NonBlankString",
@@ -870,11 +2205,36 @@
           "state"
         ]
       },
+      "EnvironmentVariableKey": {
+        "type": "string",
+        "min": 1,
+        "max": 256,
+        "pattern": "[^\\s]+"
+      },
+      "EnvironmentVariableMap": {
+        "type": "map",
+        "key": "EnvironmentVariableKey",
+        "value": "EnvironmentVariableValue",
+        "min": 0,
+        "max": 100
+      },
+      "EnvironmentVariableValue": {
+        "type": "string",
+        "min": 0,
+        "max": 4096,
+        "sensitive": true
+      },
       "GetMicrovmImageBuildInput": {
+        "type": "structure",
         "members": {
           "buildId": "NonBlankString",
           "imageIdentifier": "MicrovmImageIdentifier",
           "imageVersion": "NonBlankString"
+        },
+        "locations": {
+          "buildId": "uri buildId",
+          "imageIdentifier": "uri imageIdentifier",
+          "imageVersion": "uri imageVersion"
         },
         "required": [
           "buildId",
@@ -883,6 +2243,7 @@
         ]
       },
       "GetMicrovmImageBuildOutput": {
+        "type": "structure",
         "members": {
           "architecture": "Architecture",
           "buildId": "NonBlankString",
@@ -907,14 +2268,19 @@
         ]
       },
       "GetMicrovmImageInput": {
+        "type": "structure",
         "members": {
           "imageIdentifier": "MicrovmImageIdentifier"
+        },
+        "locations": {
+          "imageIdentifier": "uri imageIdentifier"
         },
         "required": [
           "imageIdentifier"
         ]
       },
       "GetMicrovmImageOutput": {
+        "type": "structure",
         "members": {
           "createdAt": "Timestamp",
           "imageArn": "NonBlankString",
@@ -933,9 +2299,14 @@
         ]
       },
       "GetMicrovmImageVersionInput": {
+        "type": "structure",
         "members": {
           "imageIdentifier": "MicrovmImageIdentifier",
           "imageVersion": "NonBlankString"
+        },
+        "locations": {
+          "imageIdentifier": "uri imageIdentifier",
+          "imageVersion": "uri imageVersion"
         },
         "required": [
           "imageIdentifier",
@@ -943,6 +2314,7 @@
         ]
       },
       "GetMicrovmImageVersionOutput": {
+        "type": "structure",
         "members": {
           "additionalOsCapabilities": "CapabilityList",
           "baseImageArn": "NonBlankString",
@@ -957,6 +2329,7 @@
           "hooks": "Hooks",
           "imageArn": "NonBlankString",
           "imageVersion": "NonBlankString",
+          "kmsKeyIdentifier": "KmsKeyIdentifier",
           "logging": "Logging",
           "resources": "ResourcesList",
           "state": "MicrovmImageVersionState",
@@ -976,15 +2349,26 @@
           "status"
         ]
       },
+      "GetMicrovmImageVersionOutputEgressNetworkConnectorsList": {
+        "type": "list",
+        "element": "NetworkConnector",
+        "min": 0,
+        "max": 1
+      },
       "GetMicrovmRequest": {
+        "type": "structure",
         "members": {
           "microvmIdentifier": "MicrovmIdentifier"
+        },
+        "locations": {
+          "microvmIdentifier": "uri microvmIdentifier"
         },
         "required": [
           "microvmIdentifier"
         ]
       },
       "GetMicrovmResponse": {
+        "type": "structure",
         "members": {
           "egressNetworkConnectors": "NetworkConnectorList",
           "endpoint": "GetMicrovmResponseEndpointString",
@@ -993,6 +2377,7 @@
           "imageArn": "MicrovmImageArn",
           "imageVersion": "Version",
           "ingressNetworkConnectors": "NetworkConnectorList",
+          "kmsKeyIdentifier": "KmsKeyIdentifier",
           "maximumDurationInSeconds": "Integer",
           "microvmId": "MicrovmIdentifier",
           "startedAt": "Timestamp",
@@ -1010,20 +2395,33 @@
           "state"
         ]
       },
+      "GetMicrovmResponseEndpointString": {
+        "type": "string",
+        "min": 1,
+        "max": 2048
+      },
       "HookState": {
+        "type": "string",
         "enum": [
           "DISABLED",
           "ENABLED"
         ]
       },
       "Hooks": {
+        "type": "structure",
         "members": {
           "microvmHooks": "MicrovmHooks",
           "microvmImageHooks": "MicrovmImageHooks",
           "port": "HooksPortInteger"
         }
       },
+      "HooksPortInteger": {
+        "type": "integer",
+        "min": 1,
+        "max": 65535
+      },
       "IdlePolicy": {
+        "type": "structure",
         "members": {
           "autoResumeEnabled": "Boolean",
           "maxIdleDurationSeconds": "IdlePolicyMaxIdleDurationSecondsInteger",
@@ -1035,29 +2433,81 @@
           "suspendedDurationSeconds"
         ]
       },
+      "IdlePolicyMaxIdleDurationSecondsInteger": {
+        "type": "integer",
+        "min": 60
+      },
+      "IdlePolicySuspendedDurationSecondsInteger": {
+        "type": "integer",
+        "min": 0
+      },
+      "ImageName": {
+        "type": "string",
+        "min": 1,
+        "max": 64,
+        "pattern": "[a-zA-Z0-9-_]+"
+      },
+      "InsufficientCapacityException": {
+        "type": "structure",
+        "members": {
+          "message": "String"
+        },
+        "required": [
+          "message"
+        ],
+        "httpStatus": 500,
+        "fault": true
+      },
       "InternalServerException": {
+        "type": "structure",
         "members": {
           "message": "String",
           "retryAfterSeconds": "Integer"
-        }
+        },
+        "locations": {
+          "retryAfterSeconds": "header Retry-After"
+        },
+        "retryable": "retryable",
+        "httpStatus": 500,
+        "fault": true
       },
       "InvalidParameterValueException": {
+        "type": "structure",
         "members": {
           "Type": "String",
           "message": "String"
-        }
+        },
+        "httpStatus": 400
+      },
+      "KmsKeyIdentifier": {
+        "type": "string",
+        "min": 1,
+        "max": 2048,
+        "pattern": "(arn:aws[a-z-]*:kms:[a-z0-9-]+:[0-9]{12}:(key|alias)/[a-zA-Z0-9:/_-]+|alias/[a-zA-Z0-9:/_-]+|[a-zA-Z0-9-]+)"
       },
       "ListManagedMicrovmImageVersionsInput": {
+        "type": "structure",
         "members": {
           "imageIdentifier": "MicrovmImageIdentifier",
           "maxResults": "ListManagedMicrovmImageVersionsInputMaxResultsInteger",
           "nextToken": "String"
         },
+        "locations": {
+          "imageIdentifier": "uri imageIdentifier",
+          "maxResults": "querystring maxResults",
+          "nextToken": "querystring nextToken"
+        },
         "required": [
           "imageIdentifier"
         ]
       },
+      "ListManagedMicrovmImageVersionsInputMaxResultsInteger": {
+        "type": "integer",
+        "min": 1,
+        "max": 50
+      },
       "ListManagedMicrovmImageVersionsOutput": {
+        "type": "structure",
         "members": {
           "items": "ManagedMicrovmImageVersionList",
           "nextToken": "String"
@@ -1067,12 +2517,23 @@
         ]
       },
       "ListManagedMicrovmImagesInput": {
+        "type": "structure",
         "members": {
           "maxResults": "ListManagedMicrovmImagesInputMaxResultsInteger",
           "nextToken": "String"
+        },
+        "locations": {
+          "maxResults": "querystring maxResults",
+          "nextToken": "querystring nextToken"
         }
       },
+      "ListManagedMicrovmImagesInputMaxResultsInteger": {
+        "type": "integer",
+        "min": 1,
+        "max": 50
+      },
       "ListManagedMicrovmImagesOutput": {
+        "type": "structure",
         "members": {
           "items": "ManagedMicrovmImageSummaryList",
           "nextToken": "String"
@@ -1082,6 +2543,7 @@
         ]
       },
       "ListMicrovmImageBuildsInput": {
+        "type": "structure",
         "members": {
           "architecture": "Architecture",
           "chipset": "Chipset",
@@ -1091,12 +2553,27 @@
           "maxResults": "ListMicrovmImageBuildsInputMaxResultsInteger",
           "nextToken": "String"
         },
+        "locations": {
+          "architecture": "querystring architecture",
+          "chipset": "querystring chipset",
+          "chipsetGeneration": "querystring chipsetGeneration",
+          "imageIdentifier": "uri imageIdentifier",
+          "imageVersion": "uri imageVersion",
+          "maxResults": "querystring maxResults",
+          "nextToken": "querystring nextToken"
+        },
         "required": [
           "imageIdentifier",
           "imageVersion"
         ]
       },
+      "ListMicrovmImageBuildsInputMaxResultsInteger": {
+        "type": "integer",
+        "min": 1,
+        "max": 50
+      },
       "ListMicrovmImageBuildsOutput": {
+        "type": "structure",
         "members": {
           "items": "MicrovmImageBuildSummaries",
           "nextToken": "String"
@@ -1106,16 +2583,28 @@
         ]
       },
       "ListMicrovmImageVersionsInput": {
+        "type": "structure",
         "members": {
           "imageIdentifier": "MicrovmImageIdentifier",
           "maxResults": "ListMicrovmImageVersionsInputMaxResultsInteger",
           "nextToken": "String"
         },
+        "locations": {
+          "imageIdentifier": "uri imageIdentifier",
+          "maxResults": "querystring maxResults",
+          "nextToken": "querystring nextToken"
+        },
         "required": [
           "imageIdentifier"
         ]
       },
+      "ListMicrovmImageVersionsInputMaxResultsInteger": {
+        "type": "integer",
+        "min": 1,
+        "max": 50
+      },
       "ListMicrovmImageVersionsOutput": {
+        "type": "structure",
         "members": {
           "items": "MicrovmImageVersionSummaryList",
           "nextToken": "String"
@@ -1125,13 +2614,25 @@
         ]
       },
       "ListMicrovmImagesRequest": {
+        "type": "structure",
         "members": {
           "maxResults": "ListMicrovmImagesRequestMaxResultsInteger",
           "nameFilter": "NonBlankString",
           "nextToken": "String"
+        },
+        "locations": {
+          "maxResults": "querystring maxResults",
+          "nameFilter": "querystring nameFilter",
+          "nextToken": "querystring nextToken"
         }
       },
+      "ListMicrovmImagesRequestMaxResultsInteger": {
+        "type": "integer",
+        "min": 1,
+        "max": 50
+      },
       "ListMicrovmImagesResponse": {
+        "type": "structure",
         "members": {
           "items": "MicrovmImageSummaries",
           "nextToken": "String"
@@ -1141,14 +2642,27 @@
         ]
       },
       "ListMicrovmsRequest": {
+        "type": "structure",
         "members": {
           "imageIdentifier": "MicrovmImageIdentifier",
           "imageVersion": "String",
           "maxResults": "ListMicrovmsRequestMaxResultsInteger",
           "nextToken": "String"
+        },
+        "locations": {
+          "imageIdentifier": "querystring imageIdentifier",
+          "imageVersion": "querystring imageVersion",
+          "maxResults": "querystring maxResults",
+          "nextToken": "querystring nextToken"
         }
       },
+      "ListMicrovmsRequestMaxResultsInteger": {
+        "type": "integer",
+        "min": 1,
+        "max": 50
+      },
       "ListMicrovmsResponse": {
+        "type": "structure",
         "members": {
           "items": "MicrovmItemList",
           "nextToken": "String"
@@ -1157,26 +2671,39 @@
           "items"
         ]
       },
+      "ListOfPortSpecification": {
+        "type": "list",
+        "element": "PortSpecification",
+        "min": 1
+      },
       "ListTagsRequest": {
+        "type": "structure",
         "members": {
           "Resource": "TaggableResource"
+        },
+        "locations": {
+          "Resource": "uri Resource"
         },
         "required": [
           "Resource"
         ]
       },
       "ListTagsResponse": {
+        "type": "structure",
         "members": {
           "Tags": "Tags"
         }
       },
       "Logging": {
+        "type": "structure",
         "members": {
           "cloudWatch": "CloudWatchLogging",
           "disabled": "LoggingDisabled"
-        }
+        },
+        "union": true
       },
       "ManagedMicrovmImageSummary": {
+        "type": "structure",
         "members": {
           "createdAt": "Timestamp",
           "imageArn": "NonBlankString",
@@ -1187,11 +2714,18 @@
           "imageArn"
         ]
       },
+      "ManagedMicrovmImageSummaryList": {
+        "type": "list",
+        "element": "ManagedMicrovmImageSummary"
+      },
       "ManagedMicrovmImageVersion": {
+        "type": "structure",
         "members": {
           "createdAt": "Timestamp",
           "imageArn": "NonBlankString",
           "imageVersion": "NonBlankString",
+          "status": "ManagedMicrovmImageVersionStatus",
+          "supportedCpuConfigurations": "CpuConfigurationList",
           "updatedAt": "Timestamp"
         },
         "required": [
@@ -1200,7 +2734,20 @@
           "imageVersion"
         ]
       },
+      "ManagedMicrovmImageVersionList": {
+        "type": "list",
+        "element": "ManagedMicrovmImageVersion"
+      },
+      "ManagedMicrovmImageVersionStatus": {
+        "type": "string",
+        "enum": [
+          "AVAILABLE",
+          "DEPRECATED",
+          "RECALLED"
+        ]
+      },
       "MicrovmHooks": {
+        "type": "structure",
         "members": {
           "resume": "HookState",
           "resumeTimeoutInSeconds": "MicrovmHooksResumeTimeoutInSecondsInteger",
@@ -1212,7 +2759,43 @@
           "terminateTimeoutInSeconds": "MicrovmHooksTerminateTimeoutInSecondsInteger"
         }
       },
+      "MicrovmHooksResumeTimeoutInSecondsInteger": {
+        "type": "integer",
+        "min": 1,
+        "max": 60
+      },
+      "MicrovmHooksRunTimeoutInSecondsInteger": {
+        "type": "integer",
+        "min": 1,
+        "max": 60
+      },
+      "MicrovmHooksSuspendTimeoutInSecondsInteger": {
+        "type": "integer",
+        "min": 1,
+        "max": 60
+      },
+      "MicrovmHooksTerminateTimeoutInSecondsInteger": {
+        "type": "integer",
+        "min": 1,
+        "max": 60
+      },
+      "MicrovmIdentifier": {
+        "type": "string",
+        "min": 1,
+        "max": 256
+      },
+      "MicrovmImageArn": {
+        "type": "string",
+        "min": 20,
+        "max": 2048,
+        "pattern": "arn:[a-z0-9-]+:lambda:[a-z0-9-]*:[a-z0-9]*:microvm-image:.+"
+      },
+      "MicrovmImageBuildSummaries": {
+        "type": "list",
+        "element": "MicrovmImageBuildSummary"
+      },
       "MicrovmImageBuildSummary": {
+        "type": "structure",
         "members": {
           "architecture": "Architecture",
           "buildId": "NonBlankString",
@@ -1236,6 +2819,7 @@
         ]
       },
       "MicrovmImageHooks": {
+        "type": "structure",
         "members": {
           "ready": "HookState",
           "readyTimeoutInSeconds": "MicrovmImageHooksReadyTimeoutInSecondsInteger",
@@ -1243,7 +2827,23 @@
           "validateTimeoutInSeconds": "MicrovmImageHooksValidateTimeoutInSecondsInteger"
         }
       },
+      "MicrovmImageHooksReadyTimeoutInSecondsInteger": {
+        "type": "integer",
+        "min": 1,
+        "max": 3600
+      },
+      "MicrovmImageHooksValidateTimeoutInSecondsInteger": {
+        "type": "integer",
+        "min": 1,
+        "max": 3600
+      },
+      "MicrovmImageIdentifier": {
+        "type": "string",
+        "min": 1,
+        "max": 256
+      },
       "MicrovmImageState": {
+        "type": "string",
         "enum": [
           "CREATED",
           "CREATE_FAILED",
@@ -1256,7 +2856,12 @@
           "UPDATING"
         ]
       },
+      "MicrovmImageSummaries": {
+        "type": "list",
+        "element": "MicrovmImageSummary"
+      },
       "MicrovmImageSummary": {
+        "type": "structure",
         "members": {
           "createdAt": "Timestamp",
           "imageArn": "NonBlankString",
@@ -1273,6 +2878,7 @@
         ]
       },
       "MicrovmImageVersionState": {
+        "type": "string",
         "enum": [
           "DELETED",
           "DELETE_FAILED",
@@ -1284,12 +2890,14 @@
         ]
       },
       "MicrovmImageVersionStatus": {
+        "type": "string",
         "enum": [
           "ACTIVE",
           "INACTIVE"
         ]
       },
       "MicrovmImageVersionSummary": {
+        "type": "structure",
         "members": {
           "additionalOsCapabilities": "CapabilityList",
           "baseImageArn": "NonBlankString",
@@ -1304,6 +2912,7 @@
           "hooks": "Hooks",
           "imageArn": "NonBlankString",
           "imageVersion": "NonBlankString",
+          "kmsKeyIdentifier": "KmsKeyIdentifier",
           "logging": "Logging",
           "resources": "ResourcesList",
           "state": "MicrovmImageVersionState",
@@ -1323,7 +2932,18 @@
           "status"
         ]
       },
+      "MicrovmImageVersionSummaryEgressNetworkConnectorsList": {
+        "type": "list",
+        "element": "NetworkConnector",
+        "min": 0,
+        "max": 1
+      },
+      "MicrovmImageVersionSummaryList": {
+        "type": "list",
+        "element": "MicrovmImageVersionSummary"
+      },
       "MicrovmItem": {
+        "type": "structure",
         "members": {
           "imageArn": "MicrovmImageArn",
           "imageVersion": "Version",
@@ -1339,7 +2959,12 @@
           "state"
         ]
       },
+      "MicrovmItemList": {
+        "type": "list",
+        "element": "MicrovmItem"
+      },
       "MicrovmState": {
+        "type": "string",
         "enum": [
           "PENDING",
           "RUNNING",
@@ -1349,7 +2974,30 @@
           "TERMINATING"
         ]
       },
+      "NetworkConnector": {
+        "type": "string",
+        "min": 1,
+        "max": 2048
+      },
+      "NetworkConnectorList": {
+        "type": "list",
+        "element": "NetworkConnector",
+        "min": 0,
+        "max": 10
+      },
+      "NonBlankString": {
+        "type": "string",
+        "min": 1,
+        "max": 2048,
+        "pattern": "[^\\s]+"
+      },
+      "PortNumber": {
+        "type": "integer",
+        "min": 1,
+        "max": 65535
+      },
       "PortRange": {
+        "type": "structure",
         "members": {
           "endPort": "PortNumber",
           "startPort": "PortNumber"
@@ -1360,19 +3008,28 @@
         ]
       },
       "PortSpecification": {
+        "type": "structure",
         "members": {
           "allPorts": "Unit",
           "port": "PortNumber",
           "range": "PortRange"
-        }
+        },
+        "union": true
+      },
+      "PositiveInteger": {
+        "type": "integer",
+        "min": 1
       },
       "ResourceConflictException": {
+        "type": "structure",
         "members": {
           "Type": "String",
           "message": "String"
-        }
+        },
+        "httpStatus": 409
       },
       "ResourceNotFoundException": {
+        "type": "structure",
         "members": {
           "message": "String",
           "resourceId": "String",
@@ -1380,9 +3037,11 @@
         },
         "required": [
           "message"
-        ]
+        ],
+        "httpStatus": 404
       },
       "Resources": {
+        "type": "structure",
         "members": {
           "minimumMemoryInMiB": "Integer"
         },
@@ -1390,15 +3049,38 @@
           "minimumMemoryInMiB"
         ]
       },
+      "ResourcesList": {
+        "type": "list",
+        "element": "Resources",
+        "min": 0,
+        "max": 1
+      },
       "ResumeMicrovmRequest": {
+        "type": "structure",
         "members": {
           "microvmIdentifier": "MicrovmIdentifier"
+        },
+        "locations": {
+          "microvmIdentifier": "uri microvmIdentifier"
         },
         "required": [
           "microvmIdentifier"
         ]
       },
+      "RoleArn": {
+        "type": "string",
+        "min": 20,
+        "max": 2048,
+        "pattern": "arn:aws[a-z\\-]*:iam::[0-9]{12}:role/?[a-zA-Z_0-9+=,.@\\-_/]+"
+      },
+      "RunHookPayload": {
+        "type": "string",
+        "min": 0,
+        "max": 4096,
+        "sensitive": true
+      },
       "RunMicrovmRequest": {
+        "type": "structure",
         "members": {
           "clientToken": "RunMicrovmRequestClientTokenString",
           "egressNetworkConnectors": "NetworkConnectorList",
@@ -1407,15 +3089,27 @@
           "imageIdentifier": "MicrovmImageIdentifier",
           "imageVersion": "Version",
           "ingressNetworkConnectors": "NetworkConnectorList",
+          "kmsKeyIdentifier": "KmsKeyIdentifier",
           "logging": "Logging",
           "maximumDurationInSeconds": "RunMicrovmRequestMaximumDurationInSecondsInteger",
-          "runHookPayload": "RunMicrovmRequestRunHookPayloadString"
+          "runHookPayload": "RunHookPayload"
         },
         "required": [
           "imageIdentifier"
         ]
       },
+      "RunMicrovmRequestClientTokenString": {
+        "type": "string",
+        "min": 1,
+        "max": 128
+      },
+      "RunMicrovmRequestMaximumDurationInSecondsInteger": {
+        "type": "integer",
+        "min": 1,
+        "max": 28800
+      },
       "RunMicrovmResponse": {
+        "type": "structure",
         "members": {
           "egressNetworkConnectors": "NetworkConnectorList",
           "endpoint": "RunMicrovmResponseEndpointString",
@@ -1424,6 +3118,7 @@
           "imageArn": "MicrovmImageArn",
           "imageVersion": "Version",
           "ingressNetworkConnectors": "NetworkConnectorList",
+          "kmsKeyIdentifier": "KmsKeyIdentifier",
           "maximumDurationInSeconds": "Integer",
           "microvmId": "MicrovmIdentifier",
           "startedAt": "Timestamp",
@@ -1441,22 +3136,33 @@
           "state"
         ]
       },
+      "RunMicrovmResponseEndpointString": {
+        "type": "string",
+        "min": 1,
+        "max": 2048
+      },
       "ServiceException": {
+        "type": "structure",
         "members": {
           "Type": "String",
           "message": "String"
-        }
+        },
+        "httpStatus": 500,
+        "fault": true
       },
       "ServiceQuotaExceededException": {
+        "type": "structure",
         "members": {
           "message": "String",
           "quotaCode": "String",
           "resourceId": "String",
           "resourceType": "String",
           "serviceCode": "String"
-        }
+        },
+        "httpStatus": 402
       },
       "SnapshotBuild": {
+        "type": "structure",
         "members": {
           "codeInstallSizeInBytes": "Long",
           "diskSnapshotSizeInBytes": "Long",
@@ -1464,49 +3170,108 @@
         }
       },
       "SuspendMicrovmRequest": {
+        "type": "structure",
         "members": {
           "microvmIdentifier": "MicrovmIdentifier"
+        },
+        "locations": {
+          "microvmIdentifier": "uri microvmIdentifier"
         },
         "required": [
           "microvmIdentifier"
         ]
       },
+      "TagKey": {
+        "type": "string",
+        "min": 1,
+        "max": 128,
+        "pattern": "([\\p{L}\\p{Z}\\p{N}_.:/=+\\-@]*)"
+      },
+      "TagKeyList": {
+        "type": "list",
+        "element": "TagKey"
+      },
       "TagResourceRequest": {
+        "type": "structure",
         "members": {
           "Resource": "TaggableResource",
           "Tags": "Tags"
+        },
+        "locations": {
+          "Resource": "uri Resource"
         },
         "required": [
           "Resource",
           "Tags"
         ]
       },
+      "TagValue": {
+        "type": "string",
+        "min": 0,
+        "max": 256,
+        "pattern": "([\\p{L}\\p{Z}\\p{N}_.:/=+\\-@]*)"
+      },
+      "TaggableResource": {
+        "type": "string",
+        "min": 1,
+        "max": 10000,
+        "pattern": "arn:(aws[a-zA-Z-]*):lambda:(eusc-)?[a-z]{2}((-gov)|(-iso([a-z]?)))?-[a-z]+-\\d{1}:\\d{12}:(function:[a-zA-Z0-9-_]+(:(\\$LATEST|[a-zA-Z0-9-_]+))?|layer:([a-zA-Z0-9-_]+)|code-signing-config:csc-[a-z0-9]{17}|event-source-mapping:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|(capacity-provider|network-connector|microvm-image):[a-zA-Z0-9-_]+)"
+      },
+      "Tags": {
+        "type": "map",
+        "key": "TagKey",
+        "value": "TagValue"
+      },
       "TerminateMicrovmRequest": {
+        "type": "structure",
         "members": {
           "microvmIdentifier": "MicrovmIdentifier"
+        },
+        "locations": {
+          "microvmIdentifier": "uri microvmIdentifier"
         },
         "required": [
           "microvmIdentifier"
         ]
       },
       "ThrottlingException": {
+        "type": "structure",
         "members": {
           "message": "String",
           "quotaCode": "String",
           "retryAfterSeconds": "Integer",
           "serviceCode": "String"
-        }
+        },
+        "locations": {
+          "retryAfterSeconds": "header Retry-After"
+        },
+        "retryable": "throttling",
+        "httpStatus": 429
+      },
+      "TokenParts": {
+        "type": "map",
+        "key": "AuthTokenKey",
+        "value": "AuthTokenValue",
+        "min": 1,
+        "max": 10
       },
       "TooManyRequestsException": {
+        "type": "structure",
         "members": {
           "Type": "String",
           "message": "String"
-        }
+        },
+        "httpStatus": 429
       },
       "UntagResourceRequest": {
+        "type": "structure",
         "members": {
           "Resource": "TaggableResource",
           "TagKeys": "TagKeyList"
+        },
+        "locations": {
+          "Resource": "uri Resource",
+          "TagKeys": "querystring tagKeys"
         },
         "required": [
           "Resource",
@@ -1514,6 +3279,7 @@
         ]
       },
       "UpdateMicrovmImageRequest": {
+        "type": "structure",
         "members": {
           "additionalOsCapabilities": "CapabilityList",
           "baseImageArn": "NonBlankString",
@@ -1527,8 +3293,12 @@
           "environmentVariables": "EnvironmentVariableMap",
           "hooks": "Hooks",
           "imageIdentifier": "MicrovmImageIdentifier",
+          "kmsKeyIdentifier": "KmsKeyIdentifier",
           "logging": "Logging",
           "resources": "ResourcesList"
+        },
+        "locations": {
+          "imageIdentifier": "uri imageIdentifier"
         },
         "required": [
           "baseImageArn",
@@ -1537,7 +3307,19 @@
           "imageIdentifier"
         ]
       },
+      "UpdateMicrovmImageRequestClientTokenString": {
+        "type": "string",
+        "min": 1,
+        "max": 128
+      },
+      "UpdateMicrovmImageRequestEgressNetworkConnectorsList": {
+        "type": "list",
+        "element": "NetworkConnector",
+        "min": 0,
+        "max": 1
+      },
       "UpdateMicrovmImageResponse": {
+        "type": "structure",
         "members": {
           "additionalOsCapabilities": "CapabilityList",
           "baseImageArn": "NonBlankString",
@@ -1552,6 +3334,7 @@
           "hooks": "Hooks",
           "imageArn": "NonBlankString",
           "imageVersion": "NonBlankString",
+          "kmsKeyIdentifier": "KmsKeyIdentifier",
           "latestActiveImageVersion": "NonBlankString",
           "latestFailedImageVersion": "NonBlankString",
           "logging": "Logging",
@@ -1572,11 +3355,22 @@
           "updatedAt"
         ]
       },
+      "UpdateMicrovmImageResponseEgressNetworkConnectorsList": {
+        "type": "list",
+        "element": "NetworkConnector",
+        "min": 0,
+        "max": 1
+      },
       "UpdateMicrovmImageVersionRequest": {
+        "type": "structure",
         "members": {
           "imageIdentifier": "MicrovmImageIdentifier",
           "imageVersion": "NonBlankString",
           "status": "MicrovmImageVersionStatus"
+        },
+        "locations": {
+          "imageIdentifier": "uri imageIdentifier",
+          "imageVersion": "uri imageVersion"
         },
         "required": [
           "imageIdentifier",
@@ -1585,6 +3379,7 @@
         ]
       },
       "UpdateMicrovmImageVersionResponse": {
+        "type": "structure",
         "members": {
           "additionalOsCapabilities": "CapabilityList",
           "baseImageArn": "NonBlankString",
@@ -1599,6 +3394,7 @@
           "hooks": "Hooks",
           "imageArn": "NonBlankString",
           "imageVersion": "NonBlankString",
+          "kmsKeyIdentifier": "KmsKeyIdentifier",
           "logging": "Logging",
           "resources": "ResourcesList",
           "state": "MicrovmImageVersionState",
@@ -1618,10 +3414,24 @@
           "status"
         ]
       },
+      "UpdateMicrovmImageVersionResponseEgressNetworkConnectorsList": {
+        "type": "list",
+        "element": "NetworkConnector",
+        "min": 0,
+        "max": 1
+      },
       "ValidationException": {
+        "type": "structure",
         "members": {
           "message": "String"
-        }
+        },
+        "httpStatus": 400
+      },
+      "Version": {
+        "type": "string",
+        "min": 1,
+        "max": 2048,
+        "pattern": "[^\\s]+"
       }
     }
   }

@@ -18,7 +18,7 @@ Versions also carry `MicrovmImageVersionStatus` (`ACTIVE`, `INACTIVE`), separate
 
 Each build transition takes `-build-delay` (default `1s`) on the injected clock, which Go tests advance directly.
 
-Image delete is asynchronous and refused mid-build; [API surface](api-surface.md#recorded-behaviour-the-model-does-not-state) has the responses. A rebuild mints a new version, earlier versions remain until deleted, and a version in use refuses deletion. Each build attempt is readable through `GetMicrovmImageBuild`.
+Image delete is asynchronous and refused mid-build. [API surface](api-surface.md#recorded-behaviour-the-model-does-not-state) has the responses. A rebuild mints a new version, earlier versions remain until deleted, and a version in use refuses deletion. Each build attempt is readable through `GetMicrovmImageBuild`.
 
 ## VMs
 
@@ -62,8 +62,8 @@ Any client can cause drift with `SuspendMicrovm` or `TerminateMicrovm`. AWS will
 - `images.Service.FailNextBuild` makes the next build of a named image settle `FAILED`.
 - `connectors.Service.FailNext` makes the next connector of a given name settle `FAILED` with any of the seven reason codes.
 
-Go tests call them directly. Over HTTP, `POST /_m80/inject` arms them when m80 runs with `-enable-injection`; [using it](using-it.md#making-things-fail-on-purpose) has the calls.
+Go tests call them directly. Over HTTP, `POST /_m80/inject` arms them when m80 runs with `-enable-injection`, and [using it](using-it.md#making-things-fail-on-purpose) has the calls.
 
-- A lever is keyed by name, because it is armed before the resource exists and has an ARN.
+- The build and connector levers are keyed by name, because they are armed before the resource exists and has an ARN. The capacity and token-conflict errors are keyed by operation.
 - The response carries `"injected": true`. m80 never sets it on a state it reached by its own rules, so a test can tell the two apart.
 - Without the flag the route answers 404 with a message naming the flag. The flag is required because nothing under `/_m80/` is signed, the same reason `-serve-sts` is off by default.

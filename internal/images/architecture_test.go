@@ -22,8 +22,9 @@ func buildArchs(t *testing.T, h *harness, arn, version string) []string {
 	var out []string
 	for _, it := range doc["items"].([]any) {
 		m := it.(map[string]any)
-		if m["chipset"] != "GRAVITON" {
-			t.Errorf("build chipset %v; the model's Chipset enum has only GRAVITON", m["chipset"])
+		want := map[string]string{"ARM_64": "GRAVITON", "X86_64": "INTEL"}[m["architecture"].(string)]
+		if m["chipset"] != want {
+			t.Errorf("%v build chipset %v, want %s", m["architecture"], m["chipset"], want)
 		}
 		out = append(out, m["architecture"].(string)+"/"+m["chipsetGeneration"].(string))
 	}
@@ -67,12 +68,49 @@ func TestOmittedCPUConfigurationsIsNullAndARM(t *testing.T) {
 	}
 }
 
-func TestSeveralArchitecturesBuildEach(t *testing.T) {
+// A version has one architecture, so naming two is refused, and naming one
+// twice is one.
+func TestOneArchitecturePerVersion(t *testing.T) {
 	h := newHarness(t, nil)
-	_, doc := h.do("POST", "/2025-09-09/microvm-images", withArchs(createBody("img"), "ARM_64", "X86_64"))
-	got := buildArchs(t, h, doc["imageArn"].(string), "1.0")
-	if !reflect.DeepEqual(got, []string{"ARM_64/4", "ARM_64/3", "X86_64/4", "X86_64/3"}) {
+	rec, doc := h.do("POST", "/2025-09-09/microvm-images", withArchs(createBody("img"), "ARM_64", "X86_64"))
+	if rec.Code != http.StatusBadRequest || rec.Header().Get("X-Amzn-Errortype") != "ValidationException" {
+		t.Fatalf("two architectures: %d %v", rec.Code, doc["message"])
+	}
+	_, doc = h.do("POST", "/2025-09-09/microvm-images", withArchs(createBody("twice"), "X86_64", "X86_64"))
+	if got := buildArchs(t, h, doc["imageArn"].(string), "1.0"); !reflect.DeepEqual(got, []string{"X86_64/4", "X86_64/3"}) {
 		t.Errorf("builds %v", got)
+	}
+}
+
+// x86_64 needs base image version 3 or later; the guide's ValidationException
+// otherwise. Omitted, the version is the newest, which supports it.
+func TestX86NeedsBaseImageVersion3(t *testing.T) {
+	h := newHarness(t, nil)
+	for _, tc := range []struct {
+		version string
+		code    int
+	}{{"3", http.StatusCreated}, {"3.0", http.StatusCreated}, {"", http.StatusCreated}, {"1", http.StatusBadRequest}, {"0", http.StatusBadRequest}} {
+		b := withArchs(createBody("img-"+strings.ReplaceAll(tc.version, ".", "-")), "X86_64")
+		if tc.version != "" {
+			b["baseImageVersion"] = tc.version
+		}
+		rec, doc := h.do("POST", "/2025-09-09/microvm-images", b)
+		if rec.Code != tc.code {
+			t.Errorf("version %q: %d %v", tc.version, rec.Code, doc["message"])
+			continue
+		}
+		if tc.code == http.StatusBadRequest {
+			want := "The requested CPU architecture X86_64 is not available for base MicroVM image " + baseArn + " version " + tc.version
+			if doc["message"] != want || rec.Header().Get("X-Amzn-Errortype") != "ValidationException" {
+				t.Errorf("version %q: %v", tc.version, doc["message"])
+			}
+		}
+	}
+	// ARM_64 builds on every version.
+	b := createBody("arm-on-0")
+	b["baseImageVersion"] = "0"
+	if rec, _ := h.do("POST", "/2025-09-09/microvm-images", b); rec.Code != http.StatusCreated {
+		t.Errorf("ARM_64 on version 0: %d", rec.Code)
 	}
 }
 

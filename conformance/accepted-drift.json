@@ -1,0 +1,45 @@
+{
+  "about": [
+    "Differences between AWS's service models and m80 that are known, each held by the issue that fixes it.",
+    "The model watch (conformance/cmd/modelwatch) passes while every finding it reports is listed here, and fails on any other finding or on an entry that matches nothing.",
+    "conformance/inventory.json keeps m80's value for each finding listed here. When an issue lands, delete its block, then run `go run ./conformance/cmd/modelwatch -update` to copy the model's values into the inventory.",
+    "Each line is exactly as the watch prints it. CHANGED lines read 'inventory value -> model value'. UNROUTED means the models define the operation and m80 has no route for it."
+  ],
+  "issues": [
+    {
+      "issue": 119,
+      "title": "scope: declare the low-impact drift out of scope",
+      "findings": [
+        "ADDED op ListTags error AccessDeniedException",
+        "ADDED op ListTags error InternalServerException",
+        "ADDED op ListTags error ThrottlingException",
+        "ADDED op ListTags error ValidationException",
+        "ADDED op TagResource error AccessDeniedException",
+        "ADDED op TagResource error InternalServerException",
+        "ADDED op TagResource error ThrottlingException",
+        "ADDED op TagResource error ValidationException",
+        "ADDED op UntagResource error AccessDeniedException",
+        "ADDED op UntagResource error InternalServerException",
+        "ADDED op UntagResource error ThrottlingException",
+        "ADDED op UntagResource error ValidationException",
+        "ADDED shape Lambda Core/ComputeResourceType enum WebFunction",
+        "UNROUTED op CreateRuntime",
+        "UNROUTED op CreateRuntimeAlias",
+        "UNROUTED op CreateRuntimeVersion",
+        "UNROUTED op DeleteRuntime",
+        "UNROUTED op DeleteRuntimeAlias",
+        "UNROUTED op DeleteRuntimeVersion",
+        "UNROUTED op GetRuntime",
+        "UNROUTED op GetRuntimeAlias",
+        "UNROUTED op GetRuntimeVersion",
+        "UNROUTED op ListRuntimeAliases",
+        "UNROUTED op ListRuntimeVersions",
+        "UNROUTED op ListRuntimes",
+        "UNROUTED op RestoreRuntime",
+        "UNROUTED op UpdateRuntime",
+        "UNROUTED op UpdateRuntimeAlias",
+        "UNROUTED op UpdateRuntimeVersion"
+      ]
+    }
+  ]
+}

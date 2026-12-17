@@ -27,6 +27,13 @@ type Tiers struct {
 	CosmeticMembers           map[string]string `json:"cosmeticMembers"`
 	ProseMembers              map[string]string `json:"proseMembers"`
 	RetainedDespiteAlwaysNull map[string]string `json:"retainedDespiteAlwaysNull"`
+
+	// AddedSinceRecording are members AWS added to a response after its
+	// fixture was recorded. They are dropped from both sides at every tier,
+	// so an old fixture keeps checking what it recorded until a person
+	// re-records it, and the new members are checked by the case's own
+	// bodyMatch instead.
+	AddedSinceRecording map[string]string `json:"addedSinceRecording"`
 }
 
 func LoadTiers(path string) (*Tiers, error) {
@@ -42,19 +49,25 @@ func LoadTiers(path string) (*Tiers, error) {
 }
 
 // ApplyTier rewrites a normalized body for comparison at the given tier.
+// Members added since the recording are removed at every tier.
 // Cosmetic members are removed entirely, so a target that omits them and one
 // that sends them as null compare equal. Prose members keep their key and
 // lose their text, so a missing message is still a divergence while different
 // wording is not.
 func (t *Tiers) ApplyTier(body []byte, tier Tier) []byte {
-	if t == nil || tier != TierLoadBearing {
+	if t == nil || (tier != TierLoadBearing && len(t.AddedSinceRecording) == 0) {
 		return body
 	}
 	var doc any
 	if err := json.Unmarshal(body, &doc); err != nil {
 		return body
 	}
-	doc = t.strip(doc)
+	loadBearing := tier == TierLoadBearing
+	removed := false
+	doc = t.strip(doc, loadBearing, &removed)
+	if !loadBearing && !removed {
+		return body
+	}
 	out, err := json.Marshal(doc)
 	if err != nil {
 		return body
@@ -62,10 +75,19 @@ func (t *Tiers) ApplyTier(body []byte, tier Tier) []byte {
 	return out
 }
 
-func (t *Tiers) strip(node any) any {
+func (t *Tiers) strip(node any, loadBearing bool, removed *bool) any {
 	switch v := node.(type) {
 	case map[string]any:
 		for k, child := range v {
+			if _, added := t.AddedSinceRecording[k]; added {
+				*removed = true
+				delete(v, k)
+				continue
+			}
+			if !loadBearing {
+				v[k] = t.strip(child, loadBearing, removed)
+				continue
+			}
 			if _, cosmetic := t.CosmeticMembers[k]; cosmetic {
 				delete(v, k)
 				continue
@@ -74,12 +96,12 @@ func (t *Tiers) strip(node any) any {
 				v[k] = "PROSE"
 				continue
 			}
-			v[k] = t.strip(child)
+			v[k] = t.strip(child, loadBearing, removed)
 		}
 		return v
 	case []any:
 		for i, child := range v {
-			v[i] = t.strip(child)
+			v[i] = t.strip(child, loadBearing, removed)
 		}
 		return v
 	default:

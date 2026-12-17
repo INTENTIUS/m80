@@ -10,7 +10,12 @@ import (
 	"github.com/intentius/m80/internal/api"
 	"github.com/intentius/m80/internal/limits"
 	"github.com/intentius/m80/internal/managedimages"
+	"github.com/intentius/m80/internal/paging"
 )
+
+// maxResultsLimit is the model's upper bound on maxResults for every
+// MicroVMs List operation.
+const maxResultsLimit = 50
 
 // VMChecker reports whether any VM is running off an image. Images refuses to
 // delete over one, recorded as
@@ -55,61 +60,6 @@ type handlers struct {
 	vms VMChecker
 }
 
-type createRequest struct {
-	Name         *string `json:"name"`
-	BaseImageArn *string `json:"baseImageArn"`
-	BuildRoleArn *string `json:"buildRoleArn"`
-	Description  *string `json:"description"`
-	CodeArtifact *struct {
-		URI string `json:"uri"`
-	} `json:"codeArtifact"`
-	Resources []struct {
-		MinimumMemoryInMiB *int `json:"minimumMemoryInMiB"`
-	} `json:"resources"`
-	CPUConfigurations []struct {
-		Architecture *string `json:"architecture"`
-	} `json:"cpuConfigurations"`
-}
-
-// UNRECORDED: cpu-architecture-invalid — extrapolate
-//
-// architectures validates cpuConfigurations against the model's
-// CpuConfiguration (architecture required) and Architecture enum. It returns
-// the architectures, nil when the member was absent, and one failure per bad
-// entry in the service's validation-message form, with the list path
-// 1-indexed as the service writes list members.
-func (req *createRequest) architectures() ([]string, []string) {
-	if req.CPUConfigurations == nil {
-		return nil, nil
-	}
-	archs := make([]string, 0, len(req.CPUConfigurations))
-	var failures []string
-	for i, c := range req.CPUConfigurations {
-		path := fmt.Sprintf("cpuConfigurations.%d.member.architecture", i+1)
-		switch {
-		case c.Architecture == nil:
-			failures = append(failures, fmt.Sprintf(
-				"Value null at '%s' failed to satisfy constraint: Member must not be null", path))
-		case !validArchitecture(*c.Architecture):
-			failures = append(failures, fmt.Sprintf(
-				"Value '%s' at '%s' failed to satisfy constraint: Member must satisfy enum value set: [%s]",
-				*c.Architecture, path, strings.Join(Architectures, ", ")))
-		default:
-			archs = append(archs, *c.Architecture)
-		}
-	}
-	return archs, failures
-}
-
-func validArchitecture(a string) bool {
-	for _, known := range Architectures {
-		if a == known {
-			return true
-		}
-	}
-	return false
-}
-
 func decode(r *http.Request, into any) error {
 	raw, err := io.ReadAll(r.Body)
 	if err != nil {
@@ -150,7 +100,7 @@ func badRequest(w http.ResponseWriter, message string) {
 
 func (h *handlers) create(w http.ResponseWriter, r *http.Request) {
 	region := api.RegionFromRequest(r)
-	var req createRequest
+	var req imageRequest
 	if err := decode(r, &req); err != nil {
 		badRequest(w, "Invalid request body")
 		return
@@ -159,30 +109,26 @@ func (h *handlers) create(w http.ResponseWriter, r *http.Request) {
 	// Required-member failures are reported together and in the recorded
 	// order: baseImageArn, codeArtifact, buildRoleArn. A client fixing them
 	// one round-trip at a time is a worse experience than the real service.
-	var failures []string
-	if req.BaseImageArn == nil {
-		failures = append(failures, "Value null at 'baseImageArn' failed to satisfy constraint: Member must not be null")
-	}
-	if req.CodeArtifact == nil {
-		failures = append(failures, "Value null at 'codeArtifact' failed to satisfy constraint: Member must not be null")
-	}
-	if req.BuildRoleArn == nil {
-		failures = append(failures, "Value null at 'buildRoleArn' failed to satisfy constraint: Member must not be null")
-	}
-	if req.Name != nil && !namePattern.MatchString(*req.Name) {
-		failures = append(failures, fmt.Sprintf(
-			"Value '%s' at 'name' failed to satisfy constraint: Member must satisfy regular expression pattern: %s",
-			*req.Name, namePatternSource))
-	}
-	archs, archFailures := req.architectures()
-	failures = append(failures, archFailures...)
-	if len(failures) > 0 {
+	if failures := req.constraints(true); len(failures) > 0 {
 		validationError(w, failures)
 		return
 	}
 	if req.Name == nil {
 		validationError(w, []string{"Value null at 'name' failed to satisfy constraint: Member must not be null"})
 		return
+	}
+
+	// UNRECORDED: image-client-token — follow-the-model
+	// clientToken is the model's idempotency token: a retry carrying one this
+	// region has seen answers with the image the first call made, as it
+	// stands now, and makes nothing. The other members of the retry are not
+	// compared with the first; what the service answers when they differ was
+	// never seen. Asked before any quota, as a retry takes no more of one.
+	if token := req.clientToken(); token != "" {
+		if img, ok := h.svc.ByClientToken(region, token); ok {
+			api.WriteJSON(w, http.StatusCreated, createDetail(img))
+			return
+		}
 	}
 
 	// A build is a snapshot create, so the concurrent-snapshot cap applies
@@ -197,30 +143,19 @@ func (h *handlers) create(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	memory := DefaultMemoryMiB
-	if len(req.Resources) > 0 && req.Resources[0].MinimumMemoryInMiB != nil {
-		memory = *req.Resources[0].MinimumMemoryInMiB
-		if !validTier(memory) {
-			badRequest(w, fmt.Sprintf(
-				"Value '%d' at 'resources.minimumMemoryInMiB' failed to satisfy constraint: Member must be one of %v",
-				memory, MemoryTiers))
-			return
-		}
-	}
-
-	if !managedimages.Has(region, *req.BaseImageArn) {
-		badRequest(w, "Invalid base image ARN: "+*req.BaseImageArn)
+	spec, ok := h.spec(w, region, &req)
+	if !ok {
 		return
 	}
+	if req.Tags != nil {
+		spec.Tags = make(map[string]string, len(req.Tags))
+		for k, v := range req.Tags {
+			spec.Tags[k] = v
+		}
+	}
+	spec.ClientToken = req.clientToken()
 
-	img, err := h.svc.Create(region, *req.Name, Spec{
-		BaseImageArn:     *req.BaseImageArn,
-		BuildRoleArn:     *req.BuildRoleArn,
-		CodeURI:          req.CodeArtifact.URI,
-		Description:      req.Description,
-		MemoryMiB:        memory,
-		CPUArchitectures: archs,
-	})
+	img, err := h.svc.Create(region, *req.Name, spec)
 	switch err {
 	case nil:
 	case ErrSnapshotQuota:
@@ -229,10 +164,125 @@ func (h *handlers) create(w http.ResponseWriter, r *http.Request) {
 	case ErrImageExists:
 		badRequest(w, "MicroVM image already exists: "+*req.Name)
 		return
+	case ErrImagesQuota, ErrBuildsQuota:
+		writeCountQuota(w, err)
+		return
 	default:
 		panic("images: unexpected create error: " + err.Error())
 	}
 	api.WriteJSON(w, http.StatusCreated, createDetail(img))
+}
+
+// spec checks what the constraint layer does not — the memory tier, the base
+// image and its version, the egress connectors — and returns the Spec a
+// create or update builds from.
+func (h *handlers) spec(w http.ResponseWriter, region string, req *imageRequest) (Spec, bool) {
+	memory := DefaultMemoryMiB
+	if len(req.Resources) > 0 && req.Resources[0].MinimumMemoryInMiB != nil {
+		memory = *req.Resources[0].MinimumMemoryInMiB
+		if !validTier(memory) {
+			badRequest(w, fmt.Sprintf(
+				"Value '%d' at 'resources.minimumMemoryInMiB' failed to satisfy constraint: Member must be one of %v",
+				memory, MemoryTiers))
+			return Spec{}, false
+		}
+	}
+
+	if !managedimages.Has(region, *req.BaseImageArn) {
+		badRequest(w, "Invalid base image ARN: "+*req.BaseImageArn)
+		return Spec{}, false
+	}
+	requested := ""
+	if req.BaseImageVersion != nil {
+		requested = *req.BaseImageVersion
+	}
+	// UNRECORDED: base-image-version — reuse-recorded
+	// A version the catalog does not have is refused in the recorded form
+	// of a base image ARN it does not have. The recording echoed "1.0" for
+	// catalog version "1", so "N" and "N.0" both name version N. An omitted
+	// version builds on the newest AVAILABLE one, as the developer guide
+	// says, and still answers the recorded "1.0".
+	base, ok := managedimages.ResolveVersion(region, *req.BaseImageArn, requested)
+	if !ok {
+		badRequest(w, "Invalid base image version: "+requested)
+		return Spec{}, false
+	}
+	arch, ok := oneArchitecture(w, req.architectures())
+	if !ok {
+		return Spec{}, false
+	}
+	// UNRECORDED: base-image-architecture — follow-the-guide
+	// The guide gives the refusal as a ValidationException reading "The
+	// requested CPU architecture ... is not available for base MicroVM
+	// image". m80 fills the elision with the architecture, the base image
+	// and its version.
+	if !managedimages.Supports(region, *req.BaseImageArn, base, arch) {
+		badRequest(w, fmt.Sprintf("The requested CPU architecture %s is not available for base MicroVM image %s version %s",
+			arch, *req.BaseImageArn, base))
+		return Spec{}, false
+	}
+	// UNRECORDED: image-egress-arn — reuse-recorded
+	// The model types an image's egress connector as any string. Only ARNs
+	// are accepted, as the service documents the member, and anything else
+	// is refused in the recorded form of a base image ARN it does not know.
+	// Whether the connector exists is not checked here.
+	for _, nc := range req.EgressNetworkConnectors {
+		if !strings.HasPrefix(nc, "arn:") || !strings.Contains(nc, ":network-connector:") {
+			badRequest(w, "Invalid network connector ARN: "+nc)
+			return Spec{}, false
+		}
+	}
+
+	codeURI := ""
+	if req.CodeArtifact.URI != nil {
+		codeURI = *req.CodeArtifact.URI
+	}
+	return Spec{
+		BaseImageArn:     *req.BaseImageArn,
+		BaseVersion:      base,
+		Architecture:     arch,
+		BuildRoleArn:     *req.BuildRoleArn,
+		CodeURI:          codeURI,
+		Description:      req.Description,
+		MemoryMiB:        memory,
+		CPUArchitectures: req.architectures(),
+		Settings:         req.settings(),
+	}, true
+}
+
+// oneArchitecture is the architecture a version builds for. The guide says
+// each MicroVM image version has a fixed architecture, and ARM64 without
+// cpuConfigurations.
+//
+// UNRECORDED: one-architecture-per-version — follow-the-guide
+// A request naming two architectures is refused with a ValidationException
+// in m80's own words; the service's were never recorded. Naming one
+// architecture twice is one architecture.
+func oneArchitecture(w http.ResponseWriter, requested []string) (string, bool) {
+	arch := DefaultArchitecture
+	for i, a := range requested {
+		if i == 0 {
+			arch = a
+		} else if a != arch {
+			badRequest(w, "A MicroVM image version has one CPU architecture; cpuConfigurations names "+
+				strings.Join(requested, ", "))
+			return "", false
+		}
+	}
+	return arch, true
+}
+
+// writeCountQuota answers a count quota with the model's 402
+// ServiceQuotaExceededException, under count-quota-message.
+func writeCountQuota(w http.ResponseWriter, err error) {
+	switch err {
+	case ErrImagesQuota:
+		limits.WriteQuotaExceeded(w, limits.ImagesQuotaMessage)
+	case ErrVersionsQuota:
+		limits.WriteQuotaExceeded(w, limits.VersionsQuotaMessage)
+	default:
+		limits.WriteQuotaExceeded(w, limits.BuildsQuotaMessage)
+	}
 }
 
 func validTier(m int) bool {
@@ -267,11 +317,28 @@ func (h *handlers) get(w http.ResponseWriter, r *http.Request) {
 
 func (h *handlers) list(w http.ResponseWriter, r *http.Request) {
 	region := api.RegionFromRequest(r)
-	items := make([]any, 0)
+	q := r.URL.Query()
+	filter := q.Get("nameFilter")
+	var matched []*Image
 	for _, img := range h.svc.Snapshots(region) {
+		// UNRECORDED: list-name-filter — follow-the-model
+		// The model says the filter "filters images whose name contains the
+		// specified string". Case-sensitivity was never recorded; m80 matches
+		// the substring exactly.
+		if strings.Contains(img.Name, filter) {
+			matched = append(matched, img)
+		}
+	}
+	page, next, perr := paging.Slice(q, paging.Standard, maxResultsLimit, "ListMicrovmImages|"+region+"|"+filter, matched)
+	if perr != nil {
+		perr.Write(w)
+		return
+	}
+	items := make([]any, 0, len(page))
+	for _, img := range page {
 		items = append(items, listItem(img))
 	}
-	api.WriteJSON(w, http.StatusOK, map[string]any{"items": items, "nextToken": nil})
+	api.WriteJSON(w, http.StatusOK, map[string]any{"items": items, "nextToken": paging.Next(next)})
 }
 
 func (h *handlers) update(w http.ResponseWriter, r *http.Request) {
@@ -279,54 +346,27 @@ func (h *handlers) update(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var req createRequest
+	var req imageRequest
 	if err := decode(r, &req); err != nil {
 		badRequest(w, "Invalid request body")
 		return
 	}
 
 	// PUT is a full replace, recorded: omitting a required member is a
-	// per-member validation error, not a merge with what is stored.
-	var failures []string
-	if req.BaseImageArn == nil {
-		failures = append(failures, "Value null at 'baseImageArn' failed to satisfy constraint: Member must not be null")
-	}
-	if req.CodeArtifact == nil {
-		failures = append(failures, "Value null at 'codeArtifact' failed to satisfy constraint: Member must not be null")
-	}
-	if req.BuildRoleArn == nil {
-		failures = append(failures, "Value null at 'buildRoleArn' failed to satisfy constraint: Member must not be null")
-	}
-	archs, archFailures := req.architectures()
-	failures = append(failures, archFailures...)
-	if len(failures) > 0 {
+	// per-member validation error, not a merge with what is stored. name
+	// and tags are not members of the update.
+	req.Name, req.Tags = nil, nil
+	if failures := req.constraints(false); len(failures) > 0 {
 		validationError(w, failures)
 		return
 	}
-	if !managedimages.Has(region, *req.BaseImageArn) {
-		badRequest(w, "Invalid base image ARN: "+*req.BaseImageArn)
+	spec, ok := h.spec(w, region, &req)
+	if !ok {
 		return
 	}
+	spec.ClientToken = req.clientToken()
 
-	memory := DefaultMemoryMiB
-	if len(req.Resources) > 0 && req.Resources[0].MinimumMemoryInMiB != nil {
-		memory = *req.Resources[0].MinimumMemoryInMiB
-		if !validTier(memory) {
-			badRequest(w, fmt.Sprintf(
-				"Value '%d' at 'resources.minimumMemoryInMiB' failed to satisfy constraint: Member must be one of %v",
-				memory, MemoryTiers))
-			return
-		}
-	}
-
-	snap, err := h.svc.Update(img, Spec{
-		BaseImageArn:     *req.BaseImageArn,
-		BuildRoleArn:     *req.BuildRoleArn,
-		CodeURI:          req.CodeArtifact.URI,
-		Description:      req.Description,
-		MemoryMiB:        memory,
-		CPUArchitectures: archs,
-	})
+	snap, err := h.svc.Update(img, spec)
 	switch err {
 	case nil:
 	case ErrImageDeleting:
@@ -338,6 +378,9 @@ func (h *handlers) update(w http.ResponseWriter, r *http.Request) {
 		return
 	case ErrSnapshotQuota:
 		limits.WriteSnapshotThrottle(w, 5)
+		return
+	case ErrVersionsQuota, ErrBuildsQuota:
+		writeCountQuota(w, err)
 		return
 	default:
 		panic("images: unexpected update error: " + err.Error())
@@ -418,11 +461,16 @@ func (h *handlers) listVersions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	img := h.svc.Snapshot(live)
-	items := make([]any, 0, len(img.Versions))
-	for _, v := range img.Versions {
+	page, next, perr := paging.Slice(r.URL.Query(), paging.Standard, maxResultsLimit, "ListMicrovmImageVersions|"+img.Region+"|"+img.Name, img.Versions)
+	if perr != nil {
+		perr.Write(w)
+		return
+	}
+	items := make([]any, 0, len(page))
+	for _, v := range page {
 		items = append(items, versionDetail(img, v))
 	}
-	api.WriteJSON(w, http.StatusOK, map[string]any{"items": items, "nextToken": nil})
+	api.WriteJSON(w, http.StatusOK, map[string]any{"items": items, "nextToken": paging.Next(next)})
 }
 
 func (h *handlers) updateVersion(w http.ResponseWriter, r *http.Request) {
@@ -509,11 +557,36 @@ func (h *handlers) listBuilds(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	items := make([]any, 0, len(v.Builds))
+	q := r.URL.Query()
+	arch, perr := paging.Enum(q, "architecture", "ARM_64", "X86_64")
+	if perr != nil {
+		perr.Write(w)
+		return
+	}
+	chipset, perr := paging.Enum(q, "chipset", "GRAVITON", "INTEL")
+	if perr != nil {
+		perr.Write(w)
+		return
+	}
+	gen := q.Get("chipsetGeneration")
+	var matched []*Build
 	for _, b := range v.Builds {
+		if (arch == "" || b.Architecture == arch) && (chipset == "" || b.Chipset == chipset) &&
+			(gen == "" || b.ChipsetGeneration == gen) {
+			matched = append(matched, b)
+		}
+	}
+	scope := strings.Join([]string{"ListMicrovmImageBuilds", img.Region, img.Name, v.Version, arch, chipset, gen}, "|")
+	page, next, perr := paging.Slice(q, paging.Standard, maxResultsLimit, scope, matched)
+	if perr != nil {
+		perr.Write(w)
+		return
+	}
+	items := make([]any, 0, len(page))
+	for _, b := range page {
 		items = append(items, buildListItem(img, b))
 	}
-	api.WriteJSON(w, http.StatusOK, map[string]any{"items": items, "nextToken": nil})
+	api.WriteJSON(w, http.StatusOK, map[string]any{"items": items, "nextToken": paging.Next(next)})
 }
 
 func (h *handlers) getBuild(w http.ResponseWriter, r *http.Request) {

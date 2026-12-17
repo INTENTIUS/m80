@@ -1,17 +1,22 @@
-// Command modelwatch re-derives the operation inventory from the upstream
-// service models and reports any drift against the committed inventory.json.
+// Command modelwatch checks conformance/inventory.json against AWS's own
+// service models and reports every difference.
 //
-// The inventory was extracted by hand on 2026-07-29 and is the list every
-// coverage number in the conformance report is measured against. If AWS adds
-// an operation, changes a URI, or widens an error list, that number silently
-// starts lying. This command is the check; CI runs it on a schedule.
+// The sources are botocore's service-2 models for Lambda Microvms and Lambda
+// Core. botocore is generated from the same models AWS publishes in
+// aws/api-models-aws, in the form this command reads. The comparison covers
+// operations, routes, response codes, error lists, shapes, members, member
+// locations, required members, enum values and the constraint traits (min,
+// max, pattern, sensitive, retryable, error status). It also lists inventory
+// operations that m80 does not route.
 //
-// Two source formats exist. KubeMicroVM vendors the classic service-2 JSON
-// for both services, which is the authority here because it is the only
-// public model carrying Lambda Core's network connectors. aws-sdk-go-v2
-// publishes a Smithy model for the MicroVMs service alone, used as a
-// cross-check so a divergence between AWS's own two representations is
-// visible rather than assumed away.
+// The inventory equals the models except for the findings on
+// conformance/accepted-drift.json, where it keeps m80's value until the issue
+// that owns the finding fixes it. Exit status: 0 when every finding is
+// accepted, 1 when one is not or an accepted entry no longer matches
+// anything, 2 when a model cannot be fetched or parsed.
+//
+// -update rewrites the inventory from the models, leaving accepted findings
+// at m80's value, then reports as usual.
 package main
 
 import (
@@ -24,180 +29,19 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/intentius/m80/internal/api"
 )
 
-type inventoryOp struct {
-	Operation    string   `json:"operation"`
-	Service      string   `json:"service"`
-	Method       string   `json:"method"`
-	URI          string   `json:"uri"`
-	ResponseCode int      `json:"responseCode"`
-	Errors       []string `json:"errors"`
-}
+const botocore = "https://raw.githubusercontent.com/boto/botocore/develop/botocore/data/"
 
 type inventory struct {
-	Generated   string        `json:"generated"`
-	SigningName string        `json:"signingName"`
-	Operations  []inventoryOp `json:"operations"`
-	// Shapes is the data model the operations exchange, keyed by service id
-	// and then shape name: structures with their members and required
-	// members, and string shapes with their enum values.
+	Generated   string            `json:"generated"`
+	Sources     map[string]string `json:"sources,omitempty"`
+	SigningName string            `json:"signingName"`
+	Operations  []inventoryOp     `json:"operations"`
+	// Shapes is keyed by service id, then shape name.
 	Shapes map[string]map[string]shape `json:"shapes,omitempty"`
-}
-
-// shape is the part of a service-2 shape the watch compares. Members maps a
-// member name to the shape it targets; Required and Enum are sorted.
-type shape struct {
-	Members  map[string]string `json:"members,omitempty"`
-	Required []string          `json:"required,omitempty"`
-	Enum     []string          `json:"enum,omitempty"`
-}
-
-// serviceModel is the classic AWS service-2.json shape.
-type serviceModel struct {
-	Metadata struct {
-		ServiceID   string `json:"serviceId"`
-		SigningName string `json:"signingName"`
-	} `json:"metadata"`
-	Shapes map[string]struct {
-		Members map[string]struct {
-			Shape string `json:"shape"`
-		} `json:"members"`
-		Required []string `json:"required"`
-		Enum     []string `json:"enum"`
-	} `json:"shapes"`
-	Operations map[string]struct {
-		Name string `json:"name"`
-		HTTP struct {
-			Method       string `json:"method"`
-			RequestURI   string `json:"requestUri"`
-			ResponseCode int    `json:"responseCode"`
-		} `json:"http"`
-		Errors []struct {
-			Shape string `json:"shape"`
-		} `json:"errors"`
-	} `json:"operations"`
-}
-
-// shapesFromServiceModel extracts every structure and enum shape. Shapes with
-// neither members nor an enum (plain strings, lists, numbers) carry nothing
-// the watch compares and are left out.
-func shapesFromServiceModel(raw []byte) (map[string]shape, error) {
-	var m serviceModel
-	if err := json.Unmarshal(raw, &m); err != nil {
-		return nil, err
-	}
-	out := map[string]shape{}
-	for name, sh := range m.Shapes {
-		if len(sh.Members) == 0 && len(sh.Enum) == 0 {
-			continue
-		}
-		s := shape{}
-		if len(sh.Members) > 0 {
-			s.Members = map[string]string{}
-			for k, v := range sh.Members {
-				s.Members[k] = v.Shape
-			}
-		}
-		s.Required = append([]string(nil), sh.Required...)
-		s.Enum = append([]string(nil), sh.Enum...)
-		sort.Strings(s.Required)
-		sort.Strings(s.Enum)
-		if len(s.Required) == 0 {
-			s.Required = nil
-		}
-		if len(s.Enum) == 0 {
-			s.Enum = nil
-		}
-		out[name] = s
-	}
-	return out, nil
-}
-
-// diffShapes reports drift between the expected and upstream shapes of one
-// service, as sorted lines.
-func diffShapes(service string, have, up map[string]shape) []string {
-	var d []string
-	for name, u := range up {
-		h, ok := have[name]
-		if !ok {
-			d = append(d, fmt.Sprintf("SHAPE-ADDED   %s/%s — not in inventory", service, name))
-			continue
-		}
-		for _, k := range sortedKeys(u.Members) {
-			t := u.Members[k]
-			ht, ok := h.Members[k]
-			switch {
-			case !ok:
-				d = append(d, fmt.Sprintf("MEMBER-ADDED   %s/%s.%s (%s)", service, name, k, t))
-			case ht != t:
-				d = append(d, fmt.Sprintf("MEMBER-TYPE    %s/%s.%s: inventory %s, model %s", service, name, k, ht, t))
-			}
-		}
-		for _, k := range sortedKeys(h.Members) {
-			if _, ok := u.Members[k]; !ok {
-				d = append(d, fmt.Sprintf("MEMBER-REMOVED %s/%s.%s", service, name, k))
-			}
-		}
-		if !sameStrings(h.Required, u.Required) {
-			d = append(d, fmt.Sprintf("REQUIRED       %s/%s: inventory %v, model %v", service, name, h.Required, u.Required))
-		}
-		for _, v := range u.Enum {
-			if !contains(h.Enum, v) {
-				d = append(d, fmt.Sprintf("ENUM-ADDED     %s/%s: %s", service, name, v))
-			}
-		}
-		for _, v := range h.Enum {
-			if !contains(u.Enum, v) {
-				d = append(d, fmt.Sprintf("ENUM-REMOVED   %s/%s: %s", service, name, v))
-			}
-		}
-	}
-	for name := range have {
-		if _, ok := up[name]; !ok {
-			d = append(d, fmt.Sprintf("SHAPE-REMOVED %s/%s — in inventory, absent upstream", service, name))
-		}
-	}
-	sort.Strings(d)
-	return d
-}
-
-func serviceID(raw []byte) string {
-	var m serviceModel
-	_ = json.Unmarshal(raw, &m)
-	return m.Metadata.ServiceID
-}
-
-func sortedKeys(m map[string]string) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
-}
-
-func contains(list []string, v string) bool {
-	for _, x := range list {
-		if x == v {
-			return true
-		}
-	}
-	return false
-}
-
-// smithyModel is the aws-sdk-go-v2 aws-models shape, used for cross-check only.
-type smithyModel struct {
-	Shapes map[string]struct {
-		Type   string `json:"type"`
-		Traits struct {
-			HTTP struct {
-				Method string `json:"method"`
-				URI    string `json:"uri"`
-				Code   int    `json:"code"`
-			} `json:"smithy.api#http"`
-		} `json:"traits"`
-	} `json:"shapes"`
 }
 
 func fetch(src string) ([]byte, error) {
@@ -216,213 +60,172 @@ func fetch(src string) ([]byte, error) {
 	return io.ReadAll(resp.Body)
 }
 
-func opsFromServiceModel(raw []byte) (map[string]inventoryOp, string, error) {
-	var m serviceModel
-	if err := json.Unmarshal(raw, &m); err != nil {
-		return nil, "", err
-	}
-	out := map[string]inventoryOp{}
-	for name, op := range m.Operations {
-		errs := make([]string, 0, len(op.Errors))
-		for _, e := range op.Errors {
-			errs = append(errs, e.Shape)
-		}
-		sort.Strings(errs)
-		out[name] = inventoryOp{
-			Operation:    name,
-			Service:      m.Metadata.ServiceID,
-			Method:       op.HTTP.Method,
-			URI:          op.HTTP.RequestURI,
-			ResponseCode: op.HTTP.ResponseCode,
-			Errors:       errs,
-		}
-	}
-	return out, m.Metadata.SigningName, nil
-}
-
-// opsFromSmithy returns method/uri/code only — the cross-check cares about
-// wire routing, and Smithy error targets are namespaced differently enough
-// that comparing them would report noise as drift.
-func opsFromSmithy(raw []byte) (map[string]inventoryOp, error) {
-	var m smithyModel
-	if err := json.Unmarshal(raw, &m); err != nil {
-		return nil, err
-	}
-	out := map[string]inventoryOp{}
-	for id, sh := range m.Shapes {
-		if sh.Type != "operation" {
-			continue
-		}
-		name := id
-		if i := strings.LastIndex(id, "#"); i >= 0 {
-			name = id[i+1:]
-		}
-		out[name] = inventoryOp{
-			Operation:    name,
-			Method:       sh.Traits.HTTP.Method,
-			URI:          sh.Traits.HTTP.URI,
-			ResponseCode: sh.Traits.HTTP.Code,
-		}
-	}
-	return out, nil
-}
-
-func sameStrings(a, b []string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
-}
-
 func main() {
-	microvmsURL := flag.String("microvms-model",
-		"https://raw.githubusercontent.com/codriverlabs/KubeMicroVM/main/docs/reference/aws-api-schema/lambda-microvms/service-2.json",
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+}
+
+// run is the whole command, returning its exit status.
+func run(args []string, w, stderr io.Writer) int {
+	fail := func(format string, a ...any) int {
+		fmt.Fprintf(stderr, "modelwatch: "+format+"\n", a...)
+		return 2
+	}
+	fs := flag.NewFlagSet("modelwatch", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	microvmsSrc := fs.String("microvms-model", botocore+"lambda-microvms/2025-09-09/service-2.json",
 		"Lambda Microvms service-2 model (URL or path)")
-	coreURL := flag.String("core-model",
-		"https://raw.githubusercontent.com/codriverlabs/KubeMicroVM/main/docs/reference/aws-api-schema/lambda-core/service-2.json",
+	coreSrc := fs.String("core-model", botocore+"lambda-core/2026-04-30/service-2.json",
 		"Lambda Core service-2 model (URL or path)")
-	sdkURL := flag.String("sdk-model",
-		"https://raw.githubusercontent.com/aws/aws-sdk-go-v2/main/codegen/sdk-codegen/aws-models/lambda-microvms.json",
-		"aws-sdk-go-v2 Smithy model for the cross-check; empty to skip")
-	invPath := flag.String("inventory", "conformance/inventory.json", "committed inventory to check")
-	update := flag.Bool("update", false, "rewrite the inventory's shapes from the upstream models instead of checking")
-	flag.Parse()
+	invPath := fs.String("inventory", "conformance/inventory.json", "committed inventory to check")
+	acceptedPath := fs.String("accepted", "conformance/accepted-drift.json", "accepted findings, each with the issue that fixes it")
+	update := fs.Bool("update", false, "rewrite the inventory from the models, keeping m80's value for accepted findings")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
 
 	raw, err := os.ReadFile(*invPath)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "inventory:", err)
-		os.Exit(2)
+		return fail("inventory: %v", err)
 	}
 	var inv inventory
 	if err := json.Unmarshal(raw, &inv); err != nil {
-		fmt.Fprintln(os.Stderr, "inventory:", err)
-		os.Exit(2)
+		return fail("inventory: %v", err)
 	}
-	have := map[string]inventoryOp{}
-	for _, o := range inv.Operations {
-		sort.Strings(o.Errors)
-		have[o.Operation] = o
+	accepted, byLine, err := loadAccepted(*acceptedPath)
+	if err != nil {
+		return fail("accepted list %s: %v", *acceptedPath, err)
 	}
 
-	upstream := map[string]inventoryOp{}
+	// Fetch both models before comparing anything: a missing model must
+	// stop the run, never read as "no drift".
+	upOps := map[string]inventoryOp{}
 	upShapes := map[string]map[string]shape{}
-	var drift []string
-	for _, src := range []string{*microvmsURL, *coreURL} {
+	sources := map[string]string{}
+	var signing []string
+	for _, src := range []string{*microvmsSrc, *coreSrc} {
 		body, err := fetch(src)
 		if err != nil {
-			fmt.Fprintln(os.Stderr, "fetch:", err)
-			os.Exit(2)
+			return fail("fetch: %v", err)
 		}
-		ops, signing, err := opsFromServiceModel(body)
+		m, err := parseServiceModel(body)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "parse %s: %v\n", src, err)
-			os.Exit(2)
+			return fail("parse %s: %v", src, err)
 		}
-		shapes, err := shapesFromServiceModel(body)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "parse %s: %v\n", src, err)
-			os.Exit(2)
+		for k, v := range m.Operations {
+			upOps[k] = v
 		}
-		upShapes[serviceID(body)] = shapes
-		if signing != inv.SigningName {
-			drift = append(drift, fmt.Sprintf("SIGNING-NAME inventory %q, model %q", inv.SigningName, signing))
-		}
-		for k, v := range ops {
-			upstream[k] = v
+		upShapes[m.ServiceID] = m.Shapes
+		sources[m.ServiceID] = src
+		signing = append(signing, m.SigningName)
+		fmt.Fprintf(w, "model %-16s %2d operations, %3d shapes  %s\n", m.ServiceID, len(m.Operations), len(m.Shapes), src)
+	}
+	up := flatten(upOps, upShapes)
+
+	have := map[string]inventoryOp{}
+	for _, o := range inv.Operations {
+		have[o.Operation] = o
+	}
+	haveFacts := flatten(have, inv.Shapes)
+
+	var findings []finding
+	for _, s := range signing {
+		if s != inv.SigningName {
+			findings = append(findings, finding{Line: fmt.Sprintf("CHANGED signingName: %s -> %s", inv.SigningName, s)})
 		}
 	}
+	findings = append(findings, diff(haveFacts, up)...)
 
 	if *update {
-		inv.Shapes = upShapes
+		next := copyFacts(haveFacts)
+		applied := 0
+		for _, f := range findings {
+			if _, ok := byLine[f.Line]; ok || !f.update {
+				continue
+			}
+			f.apply(next, up)
+			applied++
+		}
+		ops, shapes, err := unflatten(next)
+		if err != nil {
+			return fail("update: %v", err)
+		}
+		inv.Operations, inv.Shapes, inv.Sources = ops, shapes, sources
+		if len(signing) > 0 {
+			inv.SigningName = signing[0]
+		}
+		inv.Generated = time.Now().UTC().Format("2006-01-02") +
+			" from sources; findings on conformance/accepted-drift.json keep m80's value"
 		out, err := json.MarshalIndent(inv, "", "  ")
 		if err != nil {
-			fmt.Fprintln(os.Stderr, "update:", err)
-			os.Exit(2)
+			return fail("update: %v", err)
 		}
 		if err := os.WriteFile(*invPath, append(out, '\n'), 0o644); err != nil {
-			fmt.Fprintln(os.Stderr, "update:", err)
-			os.Exit(2)
+			return fail("update: %v", err)
 		}
-		fmt.Printf("wrote shapes for %d service(s) to %s\n", len(upShapes), *invPath)
-		return
-	}
-
-	if len(inv.Shapes) == 0 {
-		fmt.Fprintln(os.Stderr, "inventory has no shapes; run with -update")
-		os.Exit(2)
-	}
-	for svc, up := range upShapes {
-		drift = append(drift, diffShapes(svc, inv.Shapes[svc], up)...)
-	}
-	for svc := range inv.Shapes {
-		if _, ok := upShapes[svc]; !ok {
-			drift = append(drift, fmt.Sprintf("SHAPE-REMOVED service %s — in inventory, absent upstream", svc))
+		fmt.Fprintf(w, "updated %s: %d finding(s) copied from the models\n", *invPath, applied)
+		haveFacts = next
+		findings = diff(haveFacts, up)
+		have = map[string]inventoryOp{}
+		for _, o := range ops {
+			have[o.Operation] = o
 		}
 	}
 
-	for name, up := range upstream {
-		cur, ok := have[name]
-		if !ok {
-			drift = append(drift, fmt.Sprintf("ADDED   %s (%s %s) — not in inventory, so no conformance case covers it",
-				name, up.Method, up.URI))
-			continue
-		}
-		if cur.Method != up.Method || cur.URI != up.URI {
-			drift = append(drift, fmt.Sprintf("ROUTE   %s: inventory %s %s, model %s %s",
-				name, cur.Method, cur.URI, up.Method, up.URI))
-		}
-		if cur.ResponseCode != up.ResponseCode {
-			drift = append(drift, fmt.Sprintf("STATUS  %s: inventory %d, model %d",
-				name, cur.ResponseCode, up.ResponseCode))
-		}
-		if !sameStrings(cur.Errors, up.Errors) {
-			drift = append(drift, fmt.Sprintf("ERRORS  %s: inventory %v, model %v",
-				name, cur.Errors, up.Errors))
-		}
+	routed := map[string]bool{}
+	for _, r := range api.Routes {
+		routed[r.Operation] = true
 	}
-	for name := range have {
-		if _, ok := upstream[name]; !ok {
-			drift = append(drift, fmt.Sprintf("REMOVED %s — in inventory, absent upstream", name))
-		}
-	}
+	findings = append(findings, unrouted(haveFacts, routed)...)
 
-	if *sdkURL != "" {
-		body, err := fetch(*sdkURL)
-		if err != nil {
-			fmt.Fprintln(os.Stderr, "sdk cross-check skipped:", err)
-		} else if sdkOps, err := opsFromSmithy(body); err != nil {
-			fmt.Fprintln(os.Stderr, "sdk cross-check skipped:", err)
+	return report(w, len(have), len(routed), *acceptedPath, accepted, byLine, findings)
+}
+
+// report prints the accepted findings grouped by issue, then anything that
+// fails the run, and returns the exit status.
+func report(w io.Writer, invOps, routedOps int, path string, l acceptedList, byLine map[string]int, findings []finding) int {
+	seen := map[string]bool{}
+	var open []string
+	for _, f := range findings {
+		if _, ok := byLine[f.Line]; ok {
+			seen[f.Line] = true
 		} else {
-			for name, sdk := range sdkOps {
-				up, ok := upstream[name]
-				if !ok {
-					drift = append(drift, fmt.Sprintf("SDK-ONLY %s (%s %s) — in aws-sdk-go-v2, absent from the vendored models",
-						name, sdk.Method, sdk.URI))
-					continue
-				}
-				if up.Method != sdk.Method || up.URI != sdk.URI {
-					drift = append(drift, fmt.Sprintf("SDK-DIFF %s: vendored %s %s, aws-sdk-go-v2 %s %s",
-						name, up.Method, up.URI, sdk.Method, sdk.URI))
-				}
+			open = append(open, f.Line)
+		}
+	}
+	fmt.Fprintf(w, "inventory: %d operations, %d routed by m80\n", invOps, routedOps)
+	fmt.Fprintf(w, "accepted list: %d entries across %d issues (%s)\n", len(byLine), len(l.Issues), path)
+
+	issues := append([]acceptedIssue(nil), l.Issues...)
+	sort.Slice(issues, func(i, j int) bool { return issues[i].Issue < issues[j].Issue })
+	var stale []string
+	for _, is := range issues {
+		fmt.Fprintf(w, "\n#%d %s: %d accepted\n", is.Issue, is.Title, len(is.Findings))
+		for _, f := range is.Findings {
+			if seen[f] {
+				fmt.Fprintf(w, "  %s\n", f)
+			} else {
+				stale = append(stale, fmt.Sprintf("#%d  %s", is.Issue, f))
 			}
 		}
 	}
 
-	sort.Strings(drift)
-	fmt.Printf("inventory: %d operations (generated %s)\nupstream:  %d operations\n\n",
-		len(have), inv.Generated, len(upstream))
-	if len(drift) == 0 {
-		fmt.Println("no drift")
-		return
+	status := 0
+	if len(open) > 0 {
+		status = 1
+		fmt.Fprintf(w, "\nnot accepted: %d finding(s). Fix them, or add each to the accepted list under the issue that will.\n", len(open))
+		for _, f := range open {
+			fmt.Fprintf(w, "  %s\n", f)
+		}
 	}
-	for _, d := range drift {
-		fmt.Println(d)
+	if len(stale) > 0 {
+		status = 1
+		fmt.Fprintf(w, "\nstale: %d accepted entr(ies) match no finding. Delete them from %s.\n", len(stale), path)
+		for _, f := range stale {
+			fmt.Fprintf(w, "  %s\n", f)
+		}
 	}
-	fmt.Printf("\n%d drift finding(s)\n", len(drift))
-	os.Exit(1)
+	if status == 0 {
+		fmt.Fprintf(w, "\n%d finding(s), all accepted\n", len(findings))
+	}
+	return status
 }

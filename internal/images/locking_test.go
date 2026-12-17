@@ -22,7 +22,7 @@ func wiredImages(t *testing.T) (*clock.Test, *Service, *vms.Service) {
 
 func runOn(is *Service, vs *vms.Service, version string) *vms.VM {
 	var vm *vms.VM
-	is.RunOn(region, "img", version, func(arn, ver string, mem int) {
+	is.RunOn(region, "img", version, func(arn, ver string, mem int, _ string) {
 		vm, _ = vs.RunWithin(region, vms.Spec{ImageArn: arn, ImageVersion: ver, MemoryMiB: mem}, nil)
 	})
 	return vm

@@ -33,6 +33,14 @@ type Service struct {
 		AllowSnapshotCreate(inFlight int) bool
 	}
 
+	// Quotas, when set, holds the count quotas. Each is off unless a tester
+	// sets it, and is checked under mu with the create it guards.
+	Quotas interface {
+		AllowImage(current int) bool
+		AllowImageVersion(current int) bool
+		AllowBuild(inFlight int) bool
+	}
+
 	// mu guards every mutable field of every Image, Version and Build this
 	// service owns, as well as failNext. Build timers fire on their own
 	// goroutines on the real clock, so a field written in a timer and read in
@@ -101,12 +109,15 @@ func (img *Image) clone() *Image {
 	c := *img
 	c.Tags = copyTags(img.Tags)
 	c.CPUArchitectures = cloneStrings(img.CPUArchitectures)
+	c.Settings = img.Settings.clone()
+	c.updateTokens = nil
 	c.LatestActive = cloneStr(img.LatestActive)
 	c.LatestFailed = cloneStr(img.LatestFailed)
 	c.Versions = make([]*Version, 0, len(img.Versions))
 	for _, v := range img.Versions {
 		vc := *v
 		vc.CPUArchitectures = cloneStrings(v.CPUArchitectures)
+		vc.Settings = v.Settings.clone()
 		vc.Builds = make([]*Build, 0, len(v.Builds))
 		for _, b := range v.Builds {
 			bc := *b
@@ -178,7 +189,7 @@ func (s *Service) ResolveRunnableVersion(region, identifier, version string) (st
 // it. launch takes the vms lock; Delete holds the images lock and asks vms,
 // which takes the vms lock. Nothing in vms calls into images while holding
 // its own lock.
-func (s *Service) RunOn(region, identifier, version string, launch func(arn, version string, memoryMiB int)) (imageFound, versionFound bool) {
+func (s *Service) RunOn(region, identifier, version string, launch func(arn, version string, memoryMiB int, architecture string)) (imageFound, versionFound bool) {
 	img, ok := s.Get(region, identifier)
 	if !ok {
 		return false, false
@@ -206,7 +217,12 @@ func (s *Service) RunOn(region, identifier, version string, launch func(arn, ver
 	if memory == 0 {
 		memory = DefaultMemoryMiB
 	}
-	launch(imageARN(region, img.Name), version, memory)
+	// Every MicroVM inherits the architecture of the version it runs.
+	arch := DefaultArchitecture
+	if v, ok := img.Version(version); ok && v.Architecture != "" {
+		arch = v.Architecture
+	}
+	launch(imageARN(region, img.Name), version, memory, arch)
 	return true, true
 }
 
@@ -261,6 +277,9 @@ var (
 	ErrVersionNotFound = errors.New("version not found")
 	ErrImageInUse      = errors.New("image has running microvms")
 	ErrImageDeleting   = errors.New("image is deleting")
+	ErrImagesQuota     = errors.New("images quota reached")
+	ErrVersionsQuota   = errors.New("versions per image quota reached")
+	ErrBuildsQuota     = errors.New("concurrent builds quota reached")
 )
 
 // Create mints an image and its first version, then starts the build. The
@@ -271,6 +290,9 @@ var (
 func (s *Service) Create(region, name string, spec Spec) (*Image, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if earlier, ok := s.byClientTokenLocked(region, spec.ClientToken); ok {
+		return earlier.clone(), nil
+	}
 	if q := s.SnapshotQuota; q != nil && !q.AllowSnapshotCreate(s.buildsInFlightLocked(region)) {
 		return nil, ErrSnapshotQuota
 	}
@@ -278,6 +300,14 @@ func (s *Service) Create(region, name string, spec Spec) (*Image, error) {
 	// create during it is refused rather than resurrecting the image.
 	if _, exists := s.Get(region, name); exists {
 		return nil, ErrImageExists
+	}
+	if q := s.Quotas; q != nil {
+		if !q.AllowImage(len(s.collection(region).Keys())) {
+			return nil, ErrImagesQuota
+		}
+		if !q.AllowBuild(s.buildsInFlightLocked(region)) {
+			return nil, ErrBuildsQuota
+		}
 	}
 
 	now := s.clock.Now()
@@ -293,7 +323,9 @@ func (s *Service) Create(region, name string, spec Spec) (*Image, error) {
 		BuildRoleArn: spec.BuildRoleArn,
 		CodeURI:      spec.CodeURI,
 		MemoryMiB:    spec.MemoryMiB,
-		Tags:         map[string]string{},
+		Tags:         copyTags(spec.Tags),
+		Settings:     spec.Settings.clone(),
+		ClientToken:  spec.ClientToken,
 	}
 	img.CPUArchitectures = cloneStrings(spec.CPUArchitectures)
 	v := s.mintVersionLocked(img, "1.0", spec)
@@ -317,12 +349,25 @@ func (s *Service) Update(img *Image, spec Spec) (*Image, error) {
 	if img.State == StateDeleting {
 		return nil, ErrImageDeleting
 	}
+	// A retried update answers with the image as it stands and mints
+	// nothing, under image-client-token.
+	if _, seen := img.updateTokens[spec.ClientToken]; seen && spec.ClientToken != "" {
+		return img.clone(), nil
+	}
 	// UNRECORDED: update-snapshot-cap — extrapolate
 	// Whether an update's rebuild counts against the concurrent snapshot
 	// cap was never observed. It is the same build a create starts, so it
 	// counts, and is refused with the create path's throttle.
 	if q := s.SnapshotQuota; q != nil && !q.AllowSnapshotCreate(s.buildsInFlightLocked(img.Region)) {
 		return nil, ErrSnapshotQuota
+	}
+	if q := s.Quotas; q != nil {
+		if !q.AllowImageVersion(img.ActiveVersions()) {
+			return nil, ErrVersionsQuota
+		}
+		if !q.AllowBuild(s.buildsInFlightLocked(img.Region)) {
+			return nil, ErrBuildsQuota
+		}
 	}
 	now := s.clock.Now()
 	img.stateSeq++
@@ -334,9 +379,16 @@ func (s *Service) Update(img *Image, spec Spec) (*Image, error) {
 	img.CodeURI = spec.CodeURI
 	img.MemoryMiB = spec.MemoryMiB
 	img.CPUArchitectures = cloneStrings(spec.CPUArchitectures)
+	img.Settings = spec.Settings.clone()
 
 	v := s.mintVersionLocked(img, nextVersion(img.LatestVersion), spec)
 	img.LatestVersion = v.Version
+	if spec.ClientToken != "" {
+		if img.updateTokens == nil {
+			img.updateTokens = map[string]string{}
+		}
+		img.updateTokens[spec.ClientToken] = v.Version
+	}
 	s.startBuildLocked(img, v, StateUpdated)
 	return img.clone(), nil
 }
@@ -344,6 +396,10 @@ func (s *Service) Update(img *Image, spec Spec) (*Image, error) {
 // Spec is the mutable half of an image, shared by create and update.
 type Spec struct {
 	BaseImageArn string
+	// BaseVersion is the catalog version the build uses.
+	BaseVersion string
+	// Architecture is the one the version builds for.
+	Architecture string
 	BuildRoleArn string
 	CodeURI      string
 	Description  *string
@@ -351,6 +407,34 @@ type Spec struct {
 	// CPUArchitectures is the request's cpuConfigurations, one validated
 	// Architecture per entry. nil means the member was absent.
 	CPUArchitectures []string
+	Settings         Settings
+	// Tags are the create's; an update carries none.
+	Tags        map[string]string
+	ClientToken string
+}
+
+// ByClientToken finds the image an earlier create with this clientToken
+// made, as it stands now.
+func (s *Service) ByClientToken(region, token string) (*Image, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	img, ok := s.byClientTokenLocked(region, token)
+	if !ok {
+		return nil, false
+	}
+	return img.clone(), true
+}
+
+func (s *Service) byClientTokenLocked(region, token string) (*Image, bool) {
+	if token == "" {
+		return nil, false
+	}
+	for _, img := range s.List(region) {
+		if img.ClientToken == token {
+			return img, true
+		}
+	}
+	return nil, false
 }
 
 func (s *Service) mintVersionLocked(img *Image, version string, spec Spec) *Version {
@@ -360,7 +444,7 @@ func (s *Service) mintVersionLocked(img *Image, version string, spec Spec) *Vers
 		State:        BuildPending,
 		Status:       StatusActive,
 		BaseImageArn: spec.BaseImageArn,
-		BaseVersion:  "1.0",
+		BaseVersion:  spec.BaseVersion,
 		BuildRoleArn: spec.BuildRoleArn,
 		CodeURI:      spec.CodeURI,
 		Description:  spec.Description,
@@ -369,49 +453,41 @@ func (s *Service) mintVersionLocked(img *Image, version string, spec Spec) *Vers
 		UpdatedAt:    now,
 
 		CPUArchitectures: cloneStrings(spec.CPUArchitectures),
+		Settings:         spec.Settings.clone(),
 	}
-	// Two builds per version, one per Graviton generation, newest first —
-	// recorded for ARM_64. A single build would look right until a client
-	// counted them.
+	// Two builds per version, one per chipset generation, newest first —
+	// recorded for ARM_64 on Graviton.
 	//
 	// UNRECORDED: x86-build-chipset — reuse-recorded
-	// An X86_64 build has never been recorded. It takes the recorded ARM_64
-	// shape with only the architecture changed: the model's Chipset enum has
-	// GRAVITON and nothing else, and a chipset or generation m80 coined
-	// would be a value a client could branch on. A request listing several
-	// architectures gets a pair of builds per architecture, in request order.
-	for _, arch := range buildArchitectures(spec.CPUArchitectures) {
-		for _, gen := range []string{"4", "3"} {
-			v.Builds = append(v.Builds, &Build{
-				BuildID:           newUUID(),
-				ImageVersion:      version,
-				State:             BuildPending,
-				Architecture:      arch,
-				Chipset:           "GRAVITON",
-				ChipsetGeneration: gen,
-				CreatedAt:         now,
-			})
-		}
+	// An X86_64 build has never been recorded. Its chipset is INTEL, the
+	// model's x86 member of Chipset. No INTEL generation is known, so it
+	// reuses the recorded pair, 4 then 3, rather than coin one.
+	arch := spec.Architecture
+	if arch == "" {
+		arch = DefaultArchitecture
+	}
+	v.Architecture = arch
+	for _, gen := range []string{"4", "3"} {
+		v.Builds = append(v.Builds, &Build{
+			BuildID:           newUUID(),
+			ImageVersion:      version,
+			State:             BuildPending,
+			Architecture:      arch,
+			Chipset:           chipsetFor(arch),
+			ChipsetGeneration: gen,
+			CreatedAt:         now,
+		})
 	}
 	img.Versions = append(img.Versions, v)
 	return v
 }
 
-// buildArchitectures is the architectures a version builds for: the request's,
-// once each and in order, or the recorded default when it named none.
-func buildArchitectures(requested []string) []string {
-	var out []string
-	seen := map[string]bool{}
-	for _, a := range requested {
-		if !seen[a] {
-			seen[a] = true
-			out = append(out, a)
-		}
+// chipsetFor maps an architecture to the model's Chipset.
+func chipsetFor(arch string) string {
+	if arch == "X86_64" {
+		return "INTEL"
 	}
-	if len(out) == 0 {
-		return []string{DefaultArchitecture}
-	}
-	return out
+	return "GRAVITON"
 }
 
 // UNRECORDED: build-pending-visible — follow-the-model

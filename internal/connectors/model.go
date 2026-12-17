@@ -10,7 +10,12 @@
 // A client written from the model alone gets four 400s in a row.
 package connectors
 
-import "time"
+import (
+	"strconv"
+	"time"
+
+	"github.com/intentius/m80/conformance"
+)
 
 // NetworkConnectorState.
 const (
@@ -73,12 +78,25 @@ const (
 
 // Model constraints on the VPC egress configuration.
 const (
-	MinSubnets        = 1
-	MaxSubnets        = 16
-	MaxSecurityGroups = 5
-	MaxClientToken    = 64
-	MaxName           = 140
+	MaxClientToken = 64
+	MaxName        = 140
 )
+
+// The list bounds are the model's, read from the embedded inventory rather
+// than written here, so a limit AWS raises (security groups went from 5 to 16
+// on 2026-10-12) arrives with `modelwatch -update`.
+var (
+	MinSubnets, MaxSubnets               = bounds("NetworkConnectorSubnetIds")
+	MinSecurityGroups, MaxSecurityGroups = bounds("NetworkConnectorSecurityGroupIds")
+)
+
+func bounds(shape string) (min, max int) {
+	min, max, ok := conformance.Bounds("Lambda Core", shape)
+	if !ok {
+		panic("connectors: the inventory has no bounds for " + shape)
+	}
+	return min, max
+}
 
 // VpcEgress is the only member of the NetworkConnectorConfiguration union.
 type VpcEgress struct {
@@ -86,7 +104,18 @@ type VpcEgress struct {
 	SecurityGroupIds               []string
 	NetworkProtocol                string
 	AssociatedComputeResourceTypes []string
+
+	// ElasticIpType is ElasticIpConfiguration.Type, "" when the member was
+	// not sent. "None" and an absent member are different stored values: the
+	// guide says a change to None still makes a new version.
+	ElasticIpType string
 }
+
+// ElasticIpType enum.
+const (
+	ElasticIpNone           = "None"
+	ElasticIpServiceManaged = "ServiceManaged"
+)
 
 // Connector is one network connector.
 //
@@ -117,4 +146,38 @@ type Connector struct {
 	LastUpdateStatus           *string
 	LastUpdateStatusReason     *string
 	LastUpdateStatusReasonCode *string
+
+	// Versions holds every version, oldest first, numbered from 1. Config
+	// and OperatorRole are always the latest version's.
+	Versions []Version
+}
+
+// Version is one immutable version of a connector: what a configuration
+// change makes, and what a version-qualified ARN pins.
+type Version struct {
+	Number       int64
+	Config       VpcEgress
+	OperatorRole string
+	Created      time.Time
+}
+
+// Latest is the newest version's number.
+func (c Connector) Latest() int64 { return int64(len(c.Versions)) }
+
+// VersionArn is the qualified ARN of version n.
+func (c Connector) VersionArn(n int64) string { return c.Arn + ":" + strconv.FormatInt(n, 10) }
+
+// VersionState is the state of version n. The latest version is the
+// connector's own state; an earlier one is ACTIVE until the connector is
+// being deleted, which takes every version with it.
+//
+// UNRECORDED: connector-version-state — extrapolate
+// The model gives each version a State and says nothing of how it moves. An
+// update leaves the connector ACTIVE and existing workloads undisturbed, so
+// a superseded version stays ACTIVE and runnable.
+func (c Connector) VersionState(n int64) string {
+	if n == c.Latest() || c.State == StateDeleting || c.State == StateDeleteFailed {
+		return c.State
+	}
+	return StateActive
 }

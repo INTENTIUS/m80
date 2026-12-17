@@ -23,6 +23,13 @@
     "Message": "the IAM-layer spelling of the same"
   },
 
+  "addedSinceRecording": {
+    "Version": "network connector responses; Lambda Core added the version members on 2026-10-12, after the connector fixtures were recorded",
+    "VersionArn": "connector version member, added on 2026-10-12 with Version, after the fixtures were recorded",
+    "LatestVersion": "connector version member, added on 2026-10-12 with Version, after the fixtures were recorded",
+    "LatestVersionArn": "connector version member, added on 2026-10-12 with Version, after the fixtures were recorded"
+  },
+
   "retainedDespiteAlwaysNull": {
     "latestFailedImageVersion": "null only because no recorded build failed; a reconciler reads it to detect one",
     "terminationReasonCode": "null only because no recorded VM died unexpectedly; it is why a VM died",

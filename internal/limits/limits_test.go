@@ -318,3 +318,67 @@ func TestExplainQuotaNamesTheNumbersAndTheKnob(t *testing.T) {
 func TestExplainQuotaToleratesNilLogger(t *testing.T) {
 	ExplainQuota(nil, 1, 2, 3)
 }
+
+// A per-operation rate limits that operation alone.
+func TestPerOperationRate(t *testing.T) {
+	srv, _, clk := harness(t, Config{OperationRates: map[string]int{"GetMicrovm": 2}})
+	get(srv, vmPath)
+	get(srv, vmPath)
+	rec, doc := get(srv, vmPath)
+	if rec.Code != http.StatusTooManyRequests || rec.Header().Get("X-Amzn-Errortype") != "ThrottlingException" {
+		t.Fatalf("third GetMicrovm: %d %v", rec.Code, doc)
+	}
+	if rec, _ := get(srv, connPath); rec.Code != http.StatusOK {
+		t.Errorf("another operation was throttled: %d", rec.Code)
+	}
+	clk.Advance(2 * time.Second)
+	if rec, _ := get(srv, vmPath); rec.Code != http.StatusOK {
+		t.Errorf("window did not roll: %d", rec.Code)
+	}
+}
+
+func TestParseOperationRates(t *testing.T) {
+	if m, err := ParseOperationRates("", false); err != nil || m != nil {
+		t.Fatalf("empty spec: %v %v", m, err)
+	}
+	m, err := ParseOperationRates("RunMicrovm=7, GetMicrovm=0", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m["RunMicrovm"] != 7 || m["SuspendMicrovm"] != 2 || m["GetMicrovm"] != 0 {
+		t.Errorf("got %v", m)
+	}
+	for _, bad := range []string{"RunMicrovm", "RunMicrovm=x", "=3", "RunMicrovm=-1"} {
+		if _, err := ParseOperationRates(bad, false); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+}
+
+// Every #118 limit is off at zero and binds at its value.
+func TestCountAndPoolLimits(t *testing.T) {
+	off := NewService(clock.NewTest(time.Unix(0, 0)), Config{})
+	if !off.AllowImage(1e6) || !off.AllowImageVersion(1e6) || !off.AllowBuild(1e6) ||
+		!off.AllowNetworkConnector(1e6) || !off.AllowArchitectureMemory("X86_64", 1e6, 1e6) {
+		t.Error("a limit binds with nothing set")
+	}
+	on := NewService(clock.NewTest(time.Unix(0, 0)), Config{
+		MaxImages: 2, MaxImageVersions: 3, MaxConcurrentBuilds: 1, MaxNetworkConnectors: 4,
+		MaxArm64MemoryMiB: 4096, MaxX8664MemoryMiB: 2048,
+	})
+	for _, tc := range []struct {
+		name      string
+		fits, not bool
+	}{
+		{"images", on.AllowImage(1), on.AllowImage(2)},
+		{"versions", on.AllowImageVersion(2), on.AllowImageVersion(3)},
+		{"builds", on.AllowBuild(0), on.AllowBuild(1)},
+		{"connectors", on.AllowNetworkConnector(3), on.AllowNetworkConnector(4)},
+		{"arm pool", on.AllowArchitectureMemory("ARM_64", 2048, 2048), on.AllowArchitectureMemory("ARM_64", 2048, 4096)},
+		{"x86 pool", on.AllowArchitectureMemory("X86_64", 0, 2048), on.AllowArchitectureMemory("X86_64", 1024, 2048)},
+	} {
+		if !tc.fits || tc.not {
+			t.Errorf("%s: fits %v, over %v", tc.name, tc.fits, tc.not)
+		}
+	}
+}

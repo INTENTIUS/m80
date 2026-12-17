@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -21,6 +22,7 @@ import (
 	"github.com/intentius/m80/internal/api"
 	"github.com/intentius/m80/internal/clock"
 	"github.com/intentius/m80/internal/connectors"
+	"github.com/intentius/m80/internal/faults"
 	"github.com/intentius/m80/internal/images"
 	"github.com/intentius/m80/internal/inject"
 	"github.com/intentius/m80/internal/limits"
@@ -44,6 +46,10 @@ func main() {
 	// serve, so the payload has to be theirs. Empty means m80's default body,
 	// which reports the state marker.
 	stubBody := flag.String("vm-stub-body", "", "file whose contents the per-VM endpoint returns; empty for m80's default")
+	// Off by default: with no mapping the endpoint answers with its stub.
+	upstreams := tokens.Upstreams{}
+	flag.Var(upstreams, "vm-upstream",
+		"<image-name>[:<port>]=<host:port>: proxy that port of the endpoint of VMs run from that image there once the token and port checks pass; the port defaults to 8080, and an unmapped port gets 502; repeatable")
 	// The service hands out https:// endpoints. Off by default: it is only
 	// useful once something resolves the endpoint hostnames to this process,
 	// which the UAT harness arranges and a plain `docker run` does not.
@@ -53,6 +59,15 @@ func main() {
 	// throttling was never observed live and is off unless asked for.
 	maxMemory := flag.Int("max-account-memory-mib", limits.DefaultAccountMemoryMiB,
 		"account allocated-memory ceiling across running VMs; 0 for uncapped")
+	// AWS's quotas beyond the recorded ceiling, each off unless set: the
+	// two per-architecture memory pools and the count quotas.
+	maxArm := flag.Int("max-arm64-memory-mib", 0, "ARM_64 allocated-memory pool across running VMs; 0 for uncapped")
+	maxX86 := flag.Int("max-x86-64-memory-mib", 0, "X86_64 allocated-memory pool across running VMs; 0 for uncapped")
+	maxImages := flag.Int("max-images", 0, "cap on MicroVM images per Region; 0 for uncapped")
+	maxVersions := flag.Int("max-image-versions", 0, "cap on versions per MicroVM image; 0 for uncapped")
+	maxBuilds := flag.Int("max-concurrent-image-builds", 0,
+		"cap on in-flight image builds, answered 402 ServiceQuotaExceededException; 0 for uncapped")
+	maxConnectors := flag.Int("max-network-connectors", 0, "cap on network connectors per Region; 0 for uncapped")
 	maxVMs := flag.Int("max-microvms", 0, "cap on non-terminal VMs; 0 for uncapped")
 	maxSnapshots := flag.Int("max-concurrent-snapshot-creates", 0,
 		"cap on in-flight image builds; 0 for uncapped")
@@ -61,12 +76,16 @@ func main() {
 	throttleInterval := flag.Int("throttle-interval-seconds", 1, "length of the throttle interval")
 	throttleReason := flag.String("throttle-reason", "",
 		"ThrottleReason on throttles for the connector and tags families; the MicroVM model has no Reason member")
+	opThrottles := flag.String("throttle-operations", "",
+		"per-operation rate limits as Operation=N,... requests per interval, e.g. RunMicrovm=5,SuspendMicrovm=2")
+	awsThrottles := flag.Bool("throttle-aws-defaults", false,
+		"apply AWS's documented default rate for each MicroVM operation (RunMicrovm 5/s, GetMicrovm 100/s, and so on); -throttle-operations overrides single entries")
 	retryAfter := flag.Int("throttle-retry-after-seconds", 0, "Retry-After on throttles; 0 omits it")
 	// Failure injection is destructive by design and nothing under /_m80/ is
 	// signed, so anything that can reach the port can arm a lever. Off unless
 	// asked for, same posture as -serve-sts.
 	enableInjection := flag.Bool("enable-injection", false,
-		"expose the failure-injection levers at POST /_m80/inject, so a consumer pointed at the container can provoke a failed build or a connector failure code")
+		"expose the failure-injection levers at POST /_m80/inject, so a consumer pointed at the container can provoke a failed build, a connector failure code, InsufficientCapacityException on RunMicrovm or ConflictException on a token operation")
 	serveSTS := flag.Bool("serve-sts", false,
 		"answer sts:GetCallerIdentity, for consumers whose startup gate calls it before they will report ready; not an STS emulation, every other action gets 501")
 	flag.Parse()
@@ -91,7 +110,13 @@ func main() {
 		fmt.Fprintf(os.Stderr, "bad -throttle-reason %q; want one of %v\n", *throttleReason, limits.ThrottleReasons)
 		os.Exit(2)
 	}
+	perOp, err := limits.ParseOperationRates(*opThrottles, *awsThrottles)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "bad -throttle-operations: %v\n", err)
+		os.Exit(2)
+	}
 	limitSvc := limits.NewService(clk, limits.Config{
+		OperationRates:               perOp,
 		RequestsPerInterval:          *throttleEvery,
 		IntervalSeconds:              *throttleInterval,
 		Reason:                       *throttleReason,
@@ -99,11 +124,19 @@ func main() {
 		MaxAccountMemoryMiB:          *maxMemory,
 		MaxConcurrentSnapshotCreates: *maxSnapshots,
 		MaxMicrovms:                  *maxVMs,
+		MaxArm64MemoryMiB:            *maxArm,
+		MaxX8664MemoryMiB:            *maxX86,
+		MaxImages:                    *maxImages,
+		MaxImageVersions:             *maxVersions,
+		MaxConcurrentBuilds:          *maxBuilds,
+		MaxNetworkConnectors:         *maxConnectors,
 	})
-	srv.Gate = limitSvc.Gate
+	faultSet := faults.New()
+	srv.Gate = faults.Chain(faultSet.Gate, limitSvc.Gate)
 
 	imageSvc := images.NewService(clk, st, *buildDelay)
 	imageSvc.SnapshotQuota = limitSvc
+	imageSvc.Quotas = limitSvc
 	vmSvc := vms.NewService(clk, st, *buildDelay)
 	// Each side asks the other one question: images refuses to delete while a
 	// VM runs, and vms refuses to run an image with nothing built.
@@ -122,6 +155,7 @@ func main() {
 	}
 	connectorSvc := connectors.NewService(clk, st, *buildDelay)
 	connectors.Log = log
+	connectorSvc.Quota = limitSvc
 	connectors.Register(srv, connectorSvc)
 	// A run names connectors that must exist, and a connector can say which
 	// VMs still use it.
@@ -129,7 +163,7 @@ func main() {
 	connectorSvc.Users = vmSvc
 	tags.Register(srv, imageSvc, vmSvc, connectorSvc)
 	if *enableInjection {
-		inject.Register(srv, &inject.Service{Images: imageSvc, Connectors: connectorSvc})
+		inject.Register(srv, &inject.Service{Images: imageSvc, Connectors: connectorSvc, Faults: faultSet})
 		log.Warn("failure injection enabled", "path", inject.Path)
 	} else {
 		inject.RegisterDisabled(srv)
@@ -138,7 +172,20 @@ func main() {
 	tokens.Register(srv, tokenSvc, vmSvc)
 	// A VM's endpoint is a different host answered by the same process, so it
 	// cannot be a route pattern; it gets first look at every request instead.
-	endpoint := tokens.NewEndpoint(tokenSvc, vmSvc, stub).Intercept
+	ep := tokens.NewEndpoint(tokenSvc, vmSvc, stub)
+	if len(upstreams) > 0 {
+		ep.SetUpstreams(upstreams, func(region, id string) (string, bool) {
+			vm, ok := vmSvc.Get(region, id)
+			if !ok {
+				return "", false
+			}
+			// ImageArn is fixed at run, so it is safe to read unlocked.
+			_, name, ok := strings.Cut(vm.ImageArn, ":microvm-image:")
+			return name, ok
+		})
+		log.Info("proxying VM endpoints", "upstreams", upstreams.String())
+	}
+	endpoint := ep.Intercept
 	srv.Intercept = endpoint
 	if *serveSTS {
 		// STS is AWS Query rather than rest-json: a POST to / with a

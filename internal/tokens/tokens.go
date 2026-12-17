@@ -13,12 +13,11 @@
 // meaningful — nothing is encrypted in it, and nothing should be read out of
 // it beyond the header.
 //
-// The endpoint stub's answers are largely unrecorded. Two targets could not be
-// recorded rather than merely not having been: the endpoint probe needs the
-// conformance runner to address a host that is not the control plane, and
-// CreateMicrovmShellAuthToken's success path needs a SHELL_INGRESS connector,
-// a type absent from the service model entirely. Everything this package
-// guesses is marked at the point of the guess.
+// The endpoint's answers were recorded against AWS (#42); its port rules come
+// from the developer guide (#114). CreateMicrovmShellAuthToken succeeds for a
+// VM run with the managed SHELL_INGRESS connector (#117), which the guide
+// documents and no recording has reached. Everything this package guesses is
+// marked at the point of the guess.
 package tokens
 
 import (
@@ -50,8 +49,14 @@ type VMSource interface {
 	// takes it, a SUSPENDED one with auto-resume is woken and takes it, and
 	// anything else is unavailable (ok false). It bumps the state marker and
 	// resets the idle timer.
-	Admit(region, id string) (marker uint64, ok bool)
+	// left is closed when the VM leaves the RUNNING period that admitted
+	// the traffic.
+	Admit(region, id string) (marker uint64, left <-chan struct{}, ok bool)
 	IsEndpointHost(host string) bool
+	// HasIngress reports whether the VM runs with the service-managed
+	// ingress connector of this kind (HTTP_INGRESS, ALL_INGRESS,
+	// SHELL_INGRESS). A VM with no ingress list has HTTP_INGRESS only.
+	HasIngress(region, id, kind string) bool
 }
 
 // Token is one issued credential. Ports is the set the token grants, which

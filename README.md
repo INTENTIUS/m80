@@ -8,9 +8,9 @@ The [KubeMicroVM](https://github.com/codriverlabs/KubeMicroVM) operator normally
 docker run --rm -p 4290:4290 ghcr.io/intentius/m80
 ```
 
-It is one 8 MiB container. Point any AWS SDK at it with an endpoint override; the credentials need not be real.
+It is one 8 MiB container. Point any AWS SDK at it with an endpoint override. The credentials need not be real.
 
-Only the control plane is emulated. A MicroVM is a record with a state machine and a clock; nothing fetches your artifact or runs it.
+Only the control plane is emulated. A MicroVM is a record with a state machine and a clock. Nothing fetches your artifact or runs it.
 
 ## Documentation
 

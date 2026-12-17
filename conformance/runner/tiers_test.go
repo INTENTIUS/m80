@@ -91,7 +91,7 @@ func TestEveryAlwaysNullMemberIsClassified(t *testing.T) {
 func TestEveryTierEntryHasAReason(t *testing.T) {
 	tiers := loadCommittedTiers(t)
 	for _, group := range []map[string]string{
-		tiers.CosmeticMembers, tiers.ProseMembers, tiers.RetainedDespiteAlwaysNull,
+		tiers.CosmeticMembers, tiers.ProseMembers, tiers.RetainedDespiteAlwaysNull, tiers.AddedSinceRecording,
 	} {
 		for member, reason := range group {
 			if len(reason) < 15 {
@@ -154,5 +154,18 @@ func TestApplyTierIsNoOpByDefault(t *testing.T) {
 	tiers := loadCommittedTiers(t)
 	if got := string(tiers.ApplyTier([]byte(body), TierAll)); got != body {
 		t.Errorf("full tier changed the body: %s", got)
+	}
+}
+
+// Members AWS added after a fixture was recorded do not separate the fixture
+// from a current response, at either tier.
+func TestApplyTierDropsMembersAddedSinceRecording(t *testing.T) {
+	tiers := loadCommittedTiers(t)
+	const recorded = `{"Name":"c","State":"PENDING"}`
+	const current = `{"Name":"c","State":"PENDING","Version":1,"VersionArn":"arn:x:1"}`
+	for _, tier := range []Tier{TierAll, TierLoadBearing} {
+		if !jsonEqual(tiers.ApplyTier([]byte(recorded), tier), tiers.ApplyTier([]byte(current), tier)) {
+			t.Errorf("tier %s: the version members still separate them", tier)
+		}
 	}
 }

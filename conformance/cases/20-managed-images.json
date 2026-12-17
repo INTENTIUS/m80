@@ -22,7 +22,20 @@
       "method": "GET",
       "path": "/2025-09-09/managed-microvm-images/${managedImageArn}/versions",
       "expect": {
-        "status": 200
+        "status": 200,
+        "itemShape": {
+          "path": "items",
+          "required": [
+            "createdAt",
+            "imageArn",
+            "imageVersion",
+            "status",
+            "supportedCpuConfigurations",
+            "updatedAt"
+          ],
+          "exact": true,
+          "minItems": 1
+        }
       }
     }
   ]

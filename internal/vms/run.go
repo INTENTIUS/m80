@@ -14,10 +14,12 @@ import (
 )
 
 // ConnectorResolver is what vms needs from connectors: does a network
-// connector the caller named exist. The id it returns is what a VM records,
-// so connectors can ask which of its connectors a VM still uses.
+// connector the caller named exist, and what state is the version it names
+// in (a version-qualified ARN names that version, any other the latest).
+// The id it returns is what a VM records, so connectors can ask which of
+// its connectors a VM still uses.
 type ConnectorResolver interface {
-	ResolveConnector(region, identifier string) (id string, ok bool)
+	ResolveConnector(region, identifier string) (id, state string, found bool)
 	// ConnectorARN is the ARN the not-found message names, built from
 	// whatever identifier arrived, as the recorded connector not-found does.
 	ConnectorARN(region, identifier string) string
@@ -240,14 +242,18 @@ func (h *handlers) run(w http.ResponseWriter, r *http.Request) {
 	// held, since deleting a connector does not wait for its VMs.
 	var vm *VM
 	var runErr error
-	missingConnector := ""
-	imageFound, versionFound := h.images.RunOn(region, identifier, version, func(arn, version string, memoryMiB int) {
-		ids, missing := h.resolveConnectors(region, req.IngressNetworkConnectors, req.EgressNetworkConnectors)
+	missingConnector, inactiveConnector, inactiveState := "", "", ""
+	imageFound, versionFound := h.images.RunOn(region, identifier, version, func(arn, version string, memoryMiB int, arch string) {
+		ids, missing, inactive, state := h.resolveConnectors(region, req.IngressNetworkConnectors, req.EgressNetworkConnectors)
 		if missing != "" {
 			missingConnector = missing
 			return
 		}
-		spec.ImageArn, spec.ImageVersion, spec.MemoryMiB = arn, version, memoryMiB
+		if inactive != "" {
+			inactiveConnector, inactiveState = inactive, state
+			return
+		}
+		spec.ImageArn, spec.ImageVersion, spec.MemoryMiB, spec.Architecture = arn, version, memoryMiB, arch
 		spec.ConnectorIDs = ids
 		vm, runErr = h.svc.RunWithin(region, spec, h.quota)
 	})
@@ -276,31 +282,59 @@ func (h *handlers) run(w http.ResponseWriter, r *http.Request) {
 		notFound(w, "Network connector not found for: "+h.svc.Connectors.ConnectorARN(region, missingConnector))
 		return
 	}
+	if inactiveConnector != "" {
+		// UNRECORDED: run-connector-not-active — follow-the-guide
+		// A connector, or the pinned version of one, that is not ACTIVE. The
+		// developer guide: "A connector must be in ACTIVE state before you can
+		// reference it in run-microvm." RunMicrovm's model lists
+		// ConflictException for a state conflict and no connector-specific
+		// error, so it is 409 ConflictException, with the connector as
+		// resourceId. The message wording is m80's.
+		api.WriteError(w, http.StatusConflict, "ConflictException", map[string]any{
+			"message":      "Network connector " + h.svc.Connectors.ConnectorARN(region, inactiveConnector) + " is " + inactiveState + "; it must be ACTIVE to run a MicroVM",
+			"resourceId":   inactiveConnector,
+			"resourceType": "NetworkConnector",
+		})
+		return
+	}
 	var qe *QuotaError
 	if errors.As(runErr, &qe) {
-		limits.ExplainQuota(Log, qe.AllocatedMiB, qe.WantMiB, h.quota.CeilingMiB())
+		if qe.Architecture != "" {
+			// UNRECORDED: architecture-memory-pool — reuse-recorded
+			// A run over one architecture's pool was never recorded. It
+			// gets the recorded 402 for the account's memory, whose
+			// message names no architecture.
+			limits.ExplainArchitectureQuota(Log, qe.Architecture, qe.AllocatedMiB, qe.WantMiB,
+				h.quota.ArchitectureCeilingMiB(qe.Architecture))
+		} else {
+			limits.ExplainQuota(Log, qe.AllocatedMiB, qe.WantMiB, h.quota.CeilingMiB())
+		}
 		limits.WriteQuotaExceeded(w, "")
 		return
 	}
 	api.WriteJSON(w, http.StatusOK, detail(h.svc.Snapshot(vm)))
 }
 
-// resolveConnectors checks every connector the request names exists, and
-// returns the ids of the caller's own ones for the VM to record, or the first
-// identifier that names nothing. Managed connectors belong to the service and
-// are always there.
-func (h *handlers) resolveConnectors(region string, lists ...[]string) (ids []string, missing string) {
+// resolveConnectors checks every connector the request names exists and is
+// ACTIVE, and returns the ids of the caller's own ones for the VM to record.
+// Otherwise it returns the first identifier that names nothing, or the first
+// that is not ACTIVE with its state. Managed connectors belong to the service
+// and are always there.
+func (h *handlers) resolveConnectors(region string, lists ...[]string) (ids []string, missing, inactive, state string) {
 	for _, list := range lists {
 		for _, identifier := range list {
 			if isManagedConnector(identifier) || h.svc.Connectors == nil {
 				continue
 			}
-			id, ok := h.svc.Connectors.ResolveConnector(region, identifier)
+			id, st, ok := h.svc.Connectors.ResolveConnector(region, identifier)
 			if !ok {
-				return nil, identifier
+				return nil, identifier, "", ""
+			}
+			if st != "ACTIVE" {
+				return nil, "", identifier, st
 			}
 			ids = append(ids, id)
 		}
 	}
-	return ids, ""
+	return ids, "", "", ""
 }

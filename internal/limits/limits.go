@@ -19,6 +19,7 @@
 package limits
 
 import (
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -67,6 +68,10 @@ type Config struct {
 	RequestsPerInterval int
 	IntervalSeconds     int
 
+	// OperationRates limits single operations, in requests per interval, on
+	// top of the global limit. Nil limits none.
+	OperationRates map[string]int
+
 	// Reason rides TooManyRequestsException.Reason on the operations whose
 	// model carries it. Empty means the member is omitted.
 	Reason string
@@ -82,6 +87,20 @@ type Config struct {
 	// uncapped. Exceeding it is the one quota that maps onto a named
 	// ThrottleReason.
 	MaxConcurrentSnapshotCreates int
+
+	// MaxArm64MemoryMiB and MaxX8664MemoryMiB cap allocated memory per
+	// architecture, AWS's two pools (L-CD1C0CC4 and L-20EE1DBE). Zero means
+	// that pool is uncapped; MaxAccountMemoryMiB still caps the total.
+	MaxArm64MemoryMiB int
+	MaxX8664MemoryMiB int
+
+	// Count quotas from the developer guide's quota table, each off at zero:
+	// images per Region, versions per image, concurrent image builds and
+	// network connectors.
+	MaxImages            int
+	MaxImageVersions     int
+	MaxConcurrentBuilds  int
+	MaxNetworkConnectors int
 
 	// MaxMicrovms caps non-terminal VM count. Zero means uncapped. The
 	// recording found the binding limit to be memory rather than count, so
@@ -101,6 +120,55 @@ type Service struct {
 	// able to say so and count, not solve for a refill rate.
 	windowStart int64
 	windowCount int
+	opWindow    map[string]*opCount
+}
+
+type opCount struct {
+	bucket int64
+	n      int
+}
+
+// AWSDefaultRates are the default per-operation rates, in requests per
+// second. They come from a third-party summary of the service quotas page and
+// were never observed live, so they are available behind
+// -throttle-aws-defaults and off by default.
+var AWSDefaultRates = map[string]int{
+	// UNRECORDED: throttle-aws-defaults — extrapolate
+	"RunMicrovm":                  5,
+	"ResumeMicrovm":               5,
+	"SuspendMicrovm":              2,
+	"TerminateMicrovm":            10,
+	"GetMicrovm":                  100,
+	"CreateMicrovmAuthToken":      50,
+	"CreateMicrovmShellAuthToken": 5,
+}
+
+// ParseOperationRates reads "Operation=N,Operation=N" over the AWS defaults
+// when withDefaults is set. Operations are not validated against the route
+// table here; an unknown name simply never matches.
+func ParseOperationRates(spec string, withDefaults bool) (map[string]int, error) {
+	out := map[string]int{}
+	if withDefaults {
+		for k, v := range AWSDefaultRates {
+			out[k] = v
+		}
+	}
+	for _, part := range strings.Split(spec, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		name, num, ok := strings.Cut(part, "=")
+		n, err := strconv.Atoi(strings.TrimSpace(num))
+		if !ok || strings.TrimSpace(name) == "" || err != nil || n < 0 {
+			return nil, fmt.Errorf("%q is not Operation=N", part)
+		}
+		out[strings.TrimSpace(name)] = n
+	}
+	if len(out) == 0 {
+		return nil, nil
+	}
+	return out, nil
 }
 
 func NewService(c clock.Clock, cfg Config) *Service {
@@ -114,6 +182,7 @@ func (s *Service) SetConfig(cfg Config) {
 	defer s.mu.Unlock()
 	s.cfg = cfg
 	s.windowCount = 0
+	s.opWindow = nil
 }
 
 func (s *Service) Config() Config {
@@ -142,10 +211,38 @@ func (s *Service) allow() bool {
 	return s.windowCount <= s.cfg.RequestsPerInterval
 }
 
+// allowOperation reports whether the request fits that operation's own
+// window. An operation with no rate, or a rate of zero, is not limited.
+func (s *Service) allowOperation(operation string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rate := s.cfg.OperationRates[operation]
+	if rate <= 0 {
+		return true
+	}
+	interval := int64(s.cfg.IntervalSeconds)
+	if interval <= 0 {
+		interval = 1
+	}
+	if s.opWindow == nil {
+		s.opWindow = map[string]*opCount{}
+	}
+	c := s.opWindow[operation]
+	if c == nil {
+		c = &opCount{}
+		s.opWindow[operation] = c
+	}
+	if bucket := s.clock.Now().Unix() / interval; bucket != c.bucket {
+		c.bucket, c.n = bucket, 0
+	}
+	c.n++
+	return c.n <= rate
+}
+
 // Gate is the hook api.Server consults before every operation handler. It
 // reports whether it answered the request itself.
 func (s *Service) Gate(operation string, w http.ResponseWriter, r *http.Request) bool {
-	if s.allow() {
+	if s.allow() && s.allowOperation(operation) {
 		return false
 	}
 	s.writeThrottle(w, r)
@@ -204,6 +301,61 @@ func (s *Service) AllowMemory(currentMiB, wantMiB int) bool {
 	return currentMiB+wantMiB <= cfg.MaxAccountMemoryMiB
 }
 
+// AllowArchitectureMemory reports whether another wantMiB on top of the
+// currentMiB already allocated to arch stays inside that architecture's pool.
+func (s *Service) AllowArchitectureMemory(arch string, currentMiB, wantMiB int) bool {
+	ceiling := s.ArchitectureCeilingMiB(arch)
+	return ceiling <= 0 || currentMiB+wantMiB <= ceiling
+}
+
+// ArchitectureCeilingMiB reports an architecture's pool, zero when uncapped.
+func (s *Service) ArchitectureCeilingMiB(arch string) int {
+	cfg := s.Config()
+	switch arch {
+	case "ARM_64":
+		return cfg.MaxArm64MemoryMiB
+	case "X86_64":
+		return cfg.MaxX8664MemoryMiB
+	}
+	return 0
+}
+
+func under(limit, current int) bool { return limit <= 0 || current+1 <= limit }
+
+// AllowImage reports whether another image fits under the images quota.
+func (s *Service) AllowImage(current int) bool { return under(s.Config().MaxImages, current) }
+
+// AllowImageVersion reports whether an image with current versions can mint
+// another.
+func (s *Service) AllowImageVersion(current int) bool {
+	return under(s.Config().MaxImageVersions, current)
+}
+
+// AllowBuild reports whether another image build fits under the concurrent
+// builds quota. It is a quota, answered 402; MaxConcurrentSnapshotCreates is
+// the throttle, answered 429.
+func (s *Service) AllowBuild(inFlight int) bool {
+	return under(s.Config().MaxConcurrentBuilds, inFlight)
+}
+
+// AllowNetworkConnector reports whether another connector fits.
+func (s *Service) AllowNetworkConnector(current int) bool {
+	return under(s.Config().MaxNetworkConnectors, current)
+}
+
+// Messages for the count quotas.
+//
+// UNRECORDED: count-quota-message — extrapolate
+// Only the memory 402 was recorded. Going over a count quota answers the
+// model's ServiceQuotaExceededException with the same status and null
+// detail members, and a message in the recorded one's form naming the
+// quota, which the recording does not give.
+const (
+	ImagesQuotaMessage   = "The maximum number of MicroVM images has been reached for this account."
+	VersionsQuotaMessage = "The maximum number of versions has been reached for this MicroVM image."
+	BuildsQuotaMessage   = "The maximum number of concurrent MicroVM image builds has been reached for this account."
+)
+
 // CeilingMiB reports the configured account memory ceiling, for diagnostics.
 func (s *Service) CeilingMiB() int { return s.Config().MaxAccountMemoryMiB }
 
@@ -248,6 +400,20 @@ func ExplainQuota(log *slog.Logger, currentMiB, wantMiB, ceilingMiB int) {
 		"requestedMiB", wantMiB,
 		"ceilingMiB", ceilingMiB,
 		"hint", "raise -max-account-memory-mib, or 0 to uncap; the default is the ceiling recorded from a fresh AWS account")
+}
+
+// ExplainArchitectureQuota logs a run rejected by an architecture's pool.
+func ExplainArchitectureQuota(log *slog.Logger, arch string, currentMiB, wantMiB, ceilingMiB int) {
+	if log == nil {
+		return
+	}
+	flag := map[string]string{"ARM_64": "-max-arm64-memory-mib", "X86_64": "-max-x86-64-memory-mib"}[arch]
+	log.Warn("run rejected: architecture memory pool reached",
+		"architecture", arch,
+		"allocatedMiB", currentMiB,
+		"requestedMiB", wantMiB,
+		"ceilingMiB", ceilingMiB,
+		"hint", "raise "+flag+", or 0 to uncap")
 }
 
 // WriteQuotaExceeded answers the recorded 402.

@@ -5,7 +5,7 @@
 // The image tracks whether the named resource is settled, a version tracks
 // one build lineage, and a build tracks one attempt against one chipset
 // generation — which is why the live service returns two builds per version,
-// Graviton 3 and 4. KubeMicroVM's image build logs feature reads the build
+// Graviton 3 and 4. A version builds for one architecture. KubeMicroVM's image build logs feature reads the build
 // layer, so collapsing them would break it.
 //
 // Every shape here is taken from the recorded fixtures rather than the
@@ -89,6 +89,8 @@ type Version struct {
 	State        string
 	Status       string
 	BaseImageArn string
+	// BaseVersion is the catalog version the build used, resolved from the
+	// request's baseImageVersion or, without one, the newest available.
 	BaseVersion  string
 	BuildRoleArn string
 	CodeURI      string
@@ -101,7 +103,10 @@ type Version struct {
 	// one Architecture per entry. nil when the request had none, which the
 	// service answers as null.
 	CPUArchitectures []string
-	Builds           []*Build
+	// Architecture is the one architecture the version was built for.
+	Architecture string
+	Builds       []*Build
+	Settings     Settings
 }
 
 // Image is the named resource.
@@ -121,6 +126,13 @@ type Image struct {
 	// CPUArchitectures is the image's current cpuConfigurations, as on
 	// Version.
 	CPUArchitectures []string
+	Settings         Settings
+
+	// ClientToken is the create's idempotency token. updateTokens maps each
+	// update's token to the version it minted, so a retried update mints
+	// nothing. Both go with the image when it goes.
+	ClientToken  string
+	updateTokens map[string]string
 
 	// LatestVersion is the newest minted version, which the detail
 	// projection reports as imageVersion. LatestActive is the newest one that

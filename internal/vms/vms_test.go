@@ -28,7 +28,7 @@ type stubImages struct {
 	older    map[string]bool
 }
 
-func (s stubImages) RunOn(region, identifier, version string, launch func(arn, version string, memoryMiB int)) (bool, bool) {
+func (s stubImages) RunOn(region, identifier, version string, launch func(arn, version string, memoryMiB int, architecture string)) (bool, bool) {
 	if !s.runnable || (identifier != imgArn && identifier != "img") {
 		return false, false
 	}
@@ -38,7 +38,7 @@ func (s stubImages) RunOn(region, identifier, version string, launch func(arn, v
 	if version != "1.0" && !s.older[version] {
 		return true, false
 	}
-	launch(imgArn, version, 2048)
+	launch(imgArn, version, 2048, "ARM_64")
 	return true, true
 }
 
