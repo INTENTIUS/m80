@@ -44,12 +44,7 @@ conformance-local port="4291":
     done
     go run ./conformance/cmd/conformance -endpoint http://localhost:{{port}} \
         -poll-timeout 20 -vm-endpoint-rewrite http://localhost:{{port}}
-    curl -s http://localhost:{{port}}/_m80/health | python3 -c '
-    import json, sys
-    cov = json.load(sys.stdin)["coverage"]
-    if cov["notImplementedYet"]:
-        sys.exit("still pending: " + ", ".join(cov["notImplementedYet"]))
-    print(cov["implemented"], "of", len(cov["operations"]), "operations implemented")'
+    curl -s http://localhost:{{port}}/_m80/health | ./scripts/check-pending.py
 
 # Start a release on main: `just release` (label auto) or `just release 0.5.0`.
 release label="auto":

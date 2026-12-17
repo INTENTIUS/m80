@@ -6,6 +6,7 @@ import (
 	"sort"
 	"sync"
 
+	"github.com/intentius/m80/conformance"
 	"github.com/intentius/m80/internal/clock"
 	"github.com/intentius/m80/internal/store"
 )
@@ -122,25 +123,26 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // health reports coverage against the operation inventory, which is how a
 // user of the container tells at a glance how much of the service this build
-// actually emulates.
+// actually emulates. The inventory holds every operation AWS's models define,
+// so an operation m80 does not route is counted and listed as pending.
 func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 	impl := s.Implemented()
-	pending := make([]string, 0, len(Routes)-len(impl))
 	done := map[string]bool{}
 	for _, op := range impl {
 		done[op] = true
 	}
-	for _, rt := range Routes {
-		if !done[rt.Operation] {
-			pending = append(pending, rt.Operation)
+	all := conformance.Operations()
+	pending := make([]string, 0, len(all))
+	for _, op := range all {
+		if !done[op] {
+			pending = append(pending, op)
 		}
 	}
-	sort.Strings(pending)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"version": s.version,
 		"coverage": map[string]any{
 			"implemented":       len(impl),
-			"total":             len(Routes),
+			"total":             len(all),
 			"operations":        impl,
 			"notImplementedYet": pending,
 		},

@@ -88,16 +88,9 @@ jobs:
 
       # A suite that skipped half the surface could still be green, so the
       # health endpoint's pending list is its own assertion.
-      - name: Every operation is implemented
-        run: |
-          curl -s http://localhost:4290/_m80/health > health.json
-          python3 - <<'PY'
-          import json, sys
-          cov = json.load(open("health.json"))["coverage"]
-          print(f'{cov["implemented"]}/{len(cov["operations"])} implemented')
-          if cov["notImplementedYet"]:
-              sys.exit("still pending: " + ", ".join(cov["notImplementedYet"]))
-          PY
+      # Operations m80 does not route yet are on the accepted list.
+      - name: Every routed operation is implemented
+        run: curl -s http://localhost:4290/_m80/health | ./scripts/check-pending.py
 
   # A walkthrough nobody executes rots, and a claim nobody checks drifts. #54
   # lists README-versus-docs drift as an open item with the note "they have
