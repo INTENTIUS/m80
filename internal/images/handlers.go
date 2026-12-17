@@ -10,7 +10,12 @@ import (
 	"github.com/intentius/m80/internal/api"
 	"github.com/intentius/m80/internal/limits"
 	"github.com/intentius/m80/internal/managedimages"
+	"github.com/intentius/m80/internal/paging"
 )
+
+// maxResultsLimit is the model's upper bound on maxResults for every
+// MicroVMs List operation.
+const maxResultsLimit = 50
 
 // VMChecker reports whether any VM is running off an image. Images refuses to
 // delete over one, recorded as
@@ -267,11 +272,28 @@ func (h *handlers) get(w http.ResponseWriter, r *http.Request) {
 
 func (h *handlers) list(w http.ResponseWriter, r *http.Request) {
 	region := api.RegionFromRequest(r)
-	items := make([]any, 0)
+	q := r.URL.Query()
+	filter := q.Get("nameFilter")
+	var matched []*Image
 	for _, img := range h.svc.Snapshots(region) {
+		// UNRECORDED: list-name-filter — follow-the-model
+		// The model says the filter "filters images whose name contains the
+		// specified string". Case-sensitivity was never recorded; m80 matches
+		// the substring exactly.
+		if strings.Contains(img.Name, filter) {
+			matched = append(matched, img)
+		}
+	}
+	page, next, perr := paging.Slice(q, paging.Standard, maxResultsLimit, "ListMicrovmImages|"+region+"|"+filter, matched)
+	if perr != nil {
+		perr.Write(w)
+		return
+	}
+	items := make([]any, 0, len(page))
+	for _, img := range page {
 		items = append(items, listItem(img))
 	}
-	api.WriteJSON(w, http.StatusOK, map[string]any{"items": items, "nextToken": nil})
+	api.WriteJSON(w, http.StatusOK, map[string]any{"items": items, "nextToken": paging.Next(next)})
 }
 
 func (h *handlers) update(w http.ResponseWriter, r *http.Request) {
@@ -418,11 +440,16 @@ func (h *handlers) listVersions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	img := h.svc.Snapshot(live)
-	items := make([]any, 0, len(img.Versions))
-	for _, v := range img.Versions {
+	page, next, perr := paging.Slice(r.URL.Query(), paging.Standard, maxResultsLimit, "ListMicrovmImageVersions|"+img.Region+"|"+img.Name, img.Versions)
+	if perr != nil {
+		perr.Write(w)
+		return
+	}
+	items := make([]any, 0, len(page))
+	for _, v := range page {
 		items = append(items, versionDetail(img, v))
 	}
-	api.WriteJSON(w, http.StatusOK, map[string]any{"items": items, "nextToken": nil})
+	api.WriteJSON(w, http.StatusOK, map[string]any{"items": items, "nextToken": paging.Next(next)})
 }
 
 func (h *handlers) updateVersion(w http.ResponseWriter, r *http.Request) {
@@ -509,11 +536,36 @@ func (h *handlers) listBuilds(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	items := make([]any, 0, len(v.Builds))
+	q := r.URL.Query()
+	arch, perr := paging.Enum(q, "architecture", "ARM_64", "X86_64")
+	if perr != nil {
+		perr.Write(w)
+		return
+	}
+	chipset, perr := paging.Enum(q, "chipset", "GRAVITON", "INTEL")
+	if perr != nil {
+		perr.Write(w)
+		return
+	}
+	gen := q.Get("chipsetGeneration")
+	var matched []*Build
 	for _, b := range v.Builds {
+		if (arch == "" || b.Architecture == arch) && (chipset == "" || b.Chipset == chipset) &&
+			(gen == "" || b.ChipsetGeneration == gen) {
+			matched = append(matched, b)
+		}
+	}
+	scope := strings.Join([]string{"ListMicrovmImageBuilds", img.Region, img.Name, v.Version, arch, chipset, gen}, "|")
+	page, next, perr := paging.Slice(q, paging.Standard, maxResultsLimit, scope, matched)
+	if perr != nil {
+		perr.Write(w)
+		return
+	}
+	items := make([]any, 0, len(page))
+	for _, b := range page {
 		items = append(items, buildListItem(img, b))
 	}
-	api.WriteJSON(w, http.StatusOK, map[string]any{"items": items, "nextToken": nil})
+	api.WriteJSON(w, http.StatusOK, map[string]any{"items": items, "nextToken": paging.Next(next)})
 }
 
 func (h *handlers) getBuild(w http.ResponseWriter, r *http.Request) {

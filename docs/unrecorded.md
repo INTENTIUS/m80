@@ -41,6 +41,11 @@ Each row matches a `UNRECORDED: <id> — <disposition>` marker in the source, an
 | `update-deleting-image` | `UpdateMicrovmImage` on an image that is `DELETING` | extrapolate | 400 `ValidationException`, `Cannot update MicroVM image in its current state: DELETING`, in the recorded form of a delete the image's state does not allow. Accepting it would turn a draining image `UPDATING` |
 | `update-snapshot-cap` | `UpdateMicrovmImage` with the concurrent snapshot-create cap reached | extrapolate | Refused with the create path's throttle. An update mints a build as a create does, so it counts against the same cap |
 | `version-delete-running-vms` | `DeleteMicrovmImageVersion` on a version VMs still run | reuse-recorded | 400 with the recorded image-delete message, `Cannot delete microvm image with running microvms.` Other versions of the image can still be deleted |
+| `list-default-page` | A List call with no `maxResults` | omit | Every item in one response. The service's default page size was never recorded |
+| `list-bad-token` | A `nextToken` that is malformed, stale, or from a query with other filters | extrapolate | 400 `ValidationException` with m80's own message, `Invalid nextToken: …`. A `Marker` on `ListNetworkConnectors` gets that operation's modeled `InvalidParameterValueException` instead. The wording was never recorded |
+| `list-bad-marker` | A bad `Marker` on `ListNetworkConnectors` | follow-the-model | `InvalidParameterValueException`, the error that operation's model lists; its `MaxItems` and `State` failures stay `ValidationException`, as the connector constraints are recorded |
+| `list-name-filter` | `nameFilter` on `ListMicrovmImages` | follow-the-model | The model says images whose name contains the string. m80 matches the substring case-sensitively; case was never recorded |
+| `list-vm-image-filter` | `imageIdentifier` and `imageVersion` on `ListMicrovms` | follow-the-model | VMs of that image (ARN or bare name) and exact version. An image that does not exist gives an empty list, not the not-found the model lists |
 
 ## Using this list
 

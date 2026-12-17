@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/intentius/m80/internal/api"
+	"github.com/intentius/m80/internal/paging"
 )
 
 // Log, when set, receives the diagnostic for deleting a connector in use.
@@ -273,17 +274,47 @@ func (h *handlers) get(w http.ResponseWriter, r *http.Request) {
 	api.WriteJSON(w, http.StatusOK, detail(h.svc.Snapshot(conn)))
 }
 
-// list has no NextMarker. The model carries one and the recorded response
-// omits it entirely rather than sending null, so m80 omits it too; a client
-// looping until the marker is null would otherwise loop forever on a member
-// that never appears.
+// list pages with Marker and MaxItems, and filters on State. The model's
+// NextMarker is omitted on the last page rather than sent as null: the
+// recorded response, a single page, omits it entirely, and a client looping
+// until the marker is absent would otherwise loop forever on a null.
 func (h *handlers) list(w http.ResponseWriter, r *http.Request) {
 	region := api.RegionFromRequest(r)
-	items := make([]any, 0)
+	q := r.URL.Query()
+	state, perr := paging.Enum(q, "State", StatePending, StateActive, StateInactive, StateFailed, StateDeleting, StateDeleteFailed)
+	if perr != nil {
+		perr.Write(w)
+		return
+	}
+	var matched []Connector
 	for _, c := range h.svc.Snapshots(region) {
+		if state == "" || c.State == state {
+			matched = append(matched, c)
+		}
+	}
+	page, next, perr := paging.Slice(q, paging.Names{Max: "MaxItems", Token: "Marker"}, 100, "ListNetworkConnectors|"+region+"|"+state, matched)
+	if perr != nil {
+		if perr.Kind == paging.BadToken {
+			// UNRECORDED: list-bad-marker — follow-the-model
+			// A stale or malformed Marker is the model's
+			// InvalidParameterValueException. The constraint-layer failures
+			// (MaxItems range, State enum) stay ValidationException, as
+			// recorded for the other connector constraints.
+			invalidParameter(w, perr.Message)
+			return
+		}
+		perr.Write(w)
+		return
+	}
+	items := make([]any, 0, len(page))
+	for _, c := range page {
 		items = append(items, summary(c))
 	}
-	api.WriteJSON(w, http.StatusOK, map[string]any{"NetworkConnectors": items})
+	body := map[string]any{"NetworkConnectors": items}
+	if next != "" {
+		body["NextMarker"] = next
+	}
+	api.WriteJSON(w, http.StatusOK, body)
 }
 
 func (h *handlers) update(w http.ResponseWriter, r *http.Request) {

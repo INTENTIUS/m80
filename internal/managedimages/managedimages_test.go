@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"testing"
 	"time"
 
@@ -168,5 +169,33 @@ func TestTrimARN(t *testing.T) {
 	}
 	if got := TrimARN("al2023-1"); got != "al2023-1" {
 		t.Errorf("passthrough got %q", got)
+	}
+}
+
+func TestManagedListsPage(t *testing.T) {
+	srv := newServer()
+	get := func(path string) (int, map[string]any) {
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, signedFor("us-east-2", "GET", path))
+		return rec.Code, decode(t, rec)
+	}
+	_, all := get("/2025-09-09/managed-microvm-images")
+	n := len(all["items"].([]any))
+	if n < 2 {
+		t.Skip("catalog too small to page")
+	}
+	_, p1 := get("/2025-09-09/managed-microvm-images?maxResults=1")
+	tok, _ := p1["nextToken"].(string)
+	if tok == "" || len(p1["items"].([]any)) != 1 {
+		t.Fatalf("page 1: %v", p1)
+	}
+	_, p2 := get("/2025-09-09/managed-microvm-images?maxResults=1&nextToken=" + url.QueryEscape(tok))
+	if len(p2["items"].([]any)) != 1 {
+		t.Fatalf("page 2: %v", p2)
+	}
+	for _, bad := range []string{"maxResults=0", "maxResults=51", "nextToken=garbage"} {
+		if code, _ := get("/2025-09-09/managed-microvm-images?" + bad); code != http.StatusBadRequest {
+			t.Errorf("%s: %d", bad, code)
+		}
 	}
 }

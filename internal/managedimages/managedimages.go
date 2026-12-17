@@ -17,7 +17,11 @@ import (
 	"strings"
 
 	"github.com/intentius/m80/internal/api"
+	"github.com/intentius/m80/internal/paging"
 )
+
+// maxResults is the model's upper bound on maxResults for both operations.
+const maxResults = 50
 
 // image is one catalog entry. Timestamps are epoch seconds because that is
 // what the service emits — recorded, not chosen.
@@ -80,8 +84,13 @@ func Names() []string {
 func Register(srv *api.Server) {
 	srv.Register("ListManagedMicrovmImages", func(w http.ResponseWriter, r *http.Request) {
 		region := api.RegionFromRequest(r)
-		items := make([]any, 0, len(catalog))
-		for _, img := range catalog {
+		page, next, perr := paging.Slice(r.URL.Query(), paging.Standard, maxResults, "ListManagedMicrovmImages|"+region, catalog)
+		if perr != nil {
+			perr.Write(w)
+			return
+		}
+		items := make([]any, 0, len(page))
+		for _, img := range page {
 			items = append(items, map[string]any{
 				"imageArn":  arn(region, img.Name),
 				"createdAt": img.CreatedAt,
@@ -90,9 +99,10 @@ func Register(srv *api.Server) {
 		}
 		api.WriteJSON(w, http.StatusOK, map[string]any{
 			"items": items,
-			// Explicit null, not omitted: the recorded response carries the
-			// member, and a client checking for it must find it.
-			"nextToken": nil,
+			// Explicit null when no page remains, not omitted: the recorded
+			// response carries the member, and a client checking for it must
+			// find it.
+			"nextToken": paging.Next(next),
 		})
 	})
 
@@ -120,8 +130,13 @@ func Register(srv *api.Server) {
 			return
 		}
 
-		items := make([]any, 0, len(found.Versions))
-		for _, v := range found.Versions {
+		page, next, perr := paging.Slice(r.URL.Query(), paging.Standard, maxResults, "ListManagedMicrovmImageVersions|"+region+"|"+found.Name, found.Versions)
+		if perr != nil {
+			perr.Write(w)
+			return
+		}
+		items := make([]any, 0, len(page))
+		for _, v := range page {
 			items = append(items, map[string]any{
 				"imageArn":     arn(region, found.Name),
 				"imageVersion": v.Version,
@@ -132,7 +147,7 @@ func Register(srv *api.Server) {
 		}
 		api.WriteJSON(w, http.StatusOK, map[string]any{
 			"items":     items,
-			"nextToken": nil,
+			"nextToken": paging.Next(next),
 		})
 	})
 }
