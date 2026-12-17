@@ -204,6 +204,20 @@ func (h *handlers) spec(w http.ResponseWriter, region string, req *imageRequest)
 		badRequest(w, "Invalid base image version: "+requested)
 		return Spec{}, false
 	}
+	arch, ok := oneArchitecture(w, req.architectures())
+	if !ok {
+		return Spec{}, false
+	}
+	// UNRECORDED: base-image-architecture — follow-the-guide
+	// The guide gives the refusal as a ValidationException reading "The
+	// requested CPU architecture ... is not available for base MicroVM
+	// image". m80 fills the elision with the architecture, the base image
+	// and its version.
+	if !managedimages.Supports(region, *req.BaseImageArn, base, arch) {
+		badRequest(w, fmt.Sprintf("The requested CPU architecture %s is not available for base MicroVM image %s version %s",
+			arch, *req.BaseImageArn, base))
+		return Spec{}, false
+	}
 	// UNRECORDED: image-egress-arn — reuse-recorded
 	// The model types an image's egress connector as any string. Only ARNs
 	// are accepted, as the service documents the member, and anything else
@@ -223,6 +237,7 @@ func (h *handlers) spec(w http.ResponseWriter, region string, req *imageRequest)
 	return Spec{
 		BaseImageArn:     *req.BaseImageArn,
 		BaseVersion:      base,
+		Architecture:     arch,
 		BuildRoleArn:     *req.BuildRoleArn,
 		CodeURI:          codeURI,
 		Description:      req.Description,
@@ -230,6 +245,28 @@ func (h *handlers) spec(w http.ResponseWriter, region string, req *imageRequest)
 		CPUArchitectures: req.architectures(),
 		Settings:         req.settings(),
 	}, true
+}
+
+// oneArchitecture is the architecture a version builds for. The guide says
+// each MicroVM image version has a fixed architecture, and ARM64 without
+// cpuConfigurations.
+//
+// UNRECORDED: one-architecture-per-version — follow-the-guide
+// A request naming two architectures is refused with a ValidationException
+// in m80's own words; the service's were never recorded. Naming one
+// architecture twice is one architecture.
+func oneArchitecture(w http.ResponseWriter, requested []string) (string, bool) {
+	arch := DefaultArchitecture
+	for i, a := range requested {
+		if i == 0 {
+			arch = a
+		} else if a != arch {
+			badRequest(w, "A MicroVM image version has one CPU architecture; cpuConfigurations names "+
+				strings.Join(requested, ", "))
+			return "", false
+		}
+	}
+	return arch, true
 }
 
 func validTier(m int) bool {

@@ -1956,7 +1956,8 @@
       "Chipset": {
         "type": "string",
         "enum": [
-          "GRAVITON"
+          "GRAVITON",
+          "INTEL"
         ]
       },
       "CloudWatchLogging": {
@@ -2706,6 +2707,8 @@
           "createdAt": "Timestamp",
           "imageArn": "NonBlankString",
           "imageVersion": "NonBlankString",
+          "status": "ManagedMicrovmImageVersionStatus",
+          "supportedCpuConfigurations": "CpuConfigurationList",
           "updatedAt": "Timestamp"
         },
         "required": [

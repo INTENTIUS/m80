@@ -43,15 +43,6 @@
       ]
     },
     {
-      "issue": 115,
-      "title": "images: x86 rules, INTEL chipset, base image v3+, one architecture per version",
-      "findings": [
-        "ADDED shape Lambda Microvms/Chipset enum INTEL",
-        "ADDED shape Lambda Microvms/ManagedMicrovmImageVersion member status: ManagedMicrovmImageVersionStatus",
-        "ADDED shape Lambda Microvms/ManagedMicrovmImageVersion member supportedCpuConfigurations: CpuConfigurationList"
-      ]
-    },
-    {
       "issue": 116,
       "title": "errors: capacity, token ConflictException and per-operation throttles",
       "findings": [

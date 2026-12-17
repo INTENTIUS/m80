@@ -8,9 +8,10 @@ The first that applies wins.
 
 1. A recording decides it.
 2. The model decides it, through an enum member, a required field or a pinned status. `TERMINATING` was never sampled, but it is in `MicrovmState`, so m80 passes through it.
-3. A rule seen in recordings decides it. A `PENDING` VM's endpoint answers like the others, because every recorded unavailable state answers the same way.
-4. Otherwise, pick the answer that invents no data: omit an optional member, reuse a recorded string, or succeed idempotently instead of inventing an error type.
-5. If every honest answer would invent data, refuse with 501 and say why. A modelled error would claim the service said no.
+3. The developer guide decides it. Where it disagrees with the model, the model wins.
+4. A rule seen in recordings decides it. A `PENDING` VM's endpoint answers like the others, because every recorded unavailable state answers the same way.
+5. Otherwise, pick the answer that invents no data: omit an optional member, reuse a recorded string, or succeed idempotently instead of inventing an error type.
+6. If every honest answer would invent data, refuse with 501 and say why. A modelled error would claim the service said no.
 
 The aim is never to invent a value a consumer could branch on.
 
@@ -36,7 +37,10 @@ Each row matches a `UNRECORDED: <id> — <disposition>` marker in the source, an
 | `run-client-token` | `RunMicrovm` repeating a `clientToken` | follow-the-model | 200 with the VM the first call made, and no second VM. The model marks the member an idempotency token. A retry whose other members differ gets the same answer; what the service says to that was never seen |
 | `connector-delete-in-use` | Deleting a network connector a VM still uses | follow-the-model | Deleted, as any other: the model's `DeleteNetworkConnector` documentation says VMs using it lose VPC egress immediately, so the service does not refuse. m80 logs a warning |
 | `build-pending-visible` | Whether a build's `PENDING` state is observable | follow-the-model | Goes through it for one build delay before `IN_PROGRESS`. Never sampled at a five-second poll; it is in `BuildState` and `MicrovmImageVersionState` |
-| `x86-build-chipset` | `chipset` and `chipsetGeneration` on an `X86_64` build | reuse-recorded | The recorded `ARM_64` pair with only `architecture` changed: `GRAVITON`, the only value in the model's `Chipset` enum, at generations `4` then `3`. A request naming several architectures gets a pair per architecture, in request order |
+| `x86-build-chipset` | `chipset` and `chipsetGeneration` on an `X86_64` build | reuse-recorded | `INTEL`, the model's x86 chipset, at the recorded Graviton generations `4` then `3`. No `INTEL` generation was ever recorded |
+| `one-architecture-per-version` | `cpuConfigurations` naming two architectures | follow-the-guide | 400 `ValidationException` in m80's own words. The guide says each image version has a fixed architecture. One architecture named twice is one |
+| `base-image-architecture` | An architecture the base image version does not support | follow-the-guide | 400 `ValidationException`, `The requested CPU architecture <arch> is not available for base MicroVM image <arn> version <v>`. The guide quotes the message with the end elided |
+| `base-image-v3` | The managed catalog after the recording | follow-the-guide | Version 3, released 2026-11-11, is `AVAILABLE` and supports `ARM_64` and `X86_64`. The recorded versions 0 and 1 support `ARM_64` only. Versions 2 and 4 are left out |
 | `image-constraints` | `CreateMicrovmImage` and `UpdateMicrovmImage` values outside the model's bounds | follow-the-model | 400 `ValidationException` for each trait on the request's shapes, in the constraint layer's recorded wording, after the recorded required-member and name failures. Hook timeouts run 1 to 60 seconds at run time and 1 to 3600 at build. Up to 100 environment variables are allowed, the model's limit; the guide still says 50. Their values are sensitive and never quoted |
 | `image-request-echo` | What image and version responses report for members the request set | follow-the-model | Each comes back as sent. Unset, they answer as recorded: null, the managed `INTERNET_EGRESS` connector, `baseImageVersion` `"1.0"`. `kmsKeyIdentifier` appears only when sent. Versions answer `tags` null, as recorded; the image carries them |
 | `image-client-token` | `CreateMicrovmImage` or `UpdateMicrovmImage` repeating a `clientToken` | follow-the-model | The image the first call made, as it stands now. No second image or version is made, and the other members are not compared |

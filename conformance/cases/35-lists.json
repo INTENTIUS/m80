@@ -93,6 +93,7 @@
             "imageArn",
             "imageVersion",
             "status",
+            "supportedCpuConfigurations",
             "createdAt",
             "updatedAt"
           ],

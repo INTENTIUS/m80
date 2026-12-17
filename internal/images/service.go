@@ -365,7 +365,9 @@ func (s *Service) Update(img *Image, spec Spec) (*Image, error) {
 type Spec struct {
 	BaseImageArn string
 	// BaseVersion is the catalog version the build uses.
-	BaseVersion  string
+	BaseVersion string
+	// Architecture is the one the version builds for.
+	Architecture string
 	BuildRoleArn string
 	CodeURI      string
 	Description  *string
@@ -421,48 +423,39 @@ func (s *Service) mintVersionLocked(img *Image, version string, spec Spec) *Vers
 		CPUArchitectures: cloneStrings(spec.CPUArchitectures),
 		Settings:         spec.Settings.clone(),
 	}
-	// Two builds per version, one per Graviton generation, newest first —
-	// recorded for ARM_64. A single build would look right until a client
-	// counted them.
+	// Two builds per version, one per chipset generation, newest first —
+	// recorded for ARM_64 on Graviton.
 	//
 	// UNRECORDED: x86-build-chipset — reuse-recorded
-	// An X86_64 build has never been recorded. It takes the recorded ARM_64
-	// shape with only the architecture changed: the model's Chipset enum has
-	// GRAVITON and nothing else, and a chipset or generation m80 coined
-	// would be a value a client could branch on. A request listing several
-	// architectures gets a pair of builds per architecture, in request order.
-	for _, arch := range buildArchitectures(spec.CPUArchitectures) {
-		for _, gen := range []string{"4", "3"} {
-			v.Builds = append(v.Builds, &Build{
-				BuildID:           newUUID(),
-				ImageVersion:      version,
-				State:             BuildPending,
-				Architecture:      arch,
-				Chipset:           "GRAVITON",
-				ChipsetGeneration: gen,
-				CreatedAt:         now,
-			})
-		}
+	// An X86_64 build has never been recorded. Its chipset is INTEL, the
+	// model's x86 member of Chipset. No INTEL generation is known, so it
+	// reuses the recorded pair, 4 then 3, rather than coin one.
+	arch := spec.Architecture
+	if arch == "" {
+		arch = DefaultArchitecture
+	}
+	v.Architecture = arch
+	for _, gen := range []string{"4", "3"} {
+		v.Builds = append(v.Builds, &Build{
+			BuildID:           newUUID(),
+			ImageVersion:      version,
+			State:             BuildPending,
+			Architecture:      arch,
+			Chipset:           chipsetFor(arch),
+			ChipsetGeneration: gen,
+			CreatedAt:         now,
+		})
 	}
 	img.Versions = append(img.Versions, v)
 	return v
 }
 
-// buildArchitectures is the architectures a version builds for: the request's,
-// once each and in order, or the recorded default when it named none.
-func buildArchitectures(requested []string) []string {
-	var out []string
-	seen := map[string]bool{}
-	for _, a := range requested {
-		if !seen[a] {
-			seen[a] = true
-			out = append(out, a)
-		}
+// chipsetFor maps an architecture to the model's Chipset.
+func chipsetFor(arch string) string {
+	if arch == "X86_64" {
+		return "INTEL"
 	}
-	if len(out) == 0 {
-		return []string{DefaultArchitecture}
-	}
-	return out
+	return "GRAVITON"
 }
 
 // UNRECORDED: build-pending-visible — follow-the-model
