@@ -1,6 +1,7 @@
 package images
 
 import (
+	"errors"
 	"strings"
 	"sync"
 	"time"
@@ -32,6 +33,12 @@ type Service struct {
 		AllowSnapshotCreate(inFlight int) bool
 	}
 
+	// mu guards every mutable field of every Image, Version and Build this
+	// service owns, as well as failNext. Build timers fire on their own
+	// goroutines on the real clock, so a field written in a timer and read in
+	// a handler is only safe if both sides hold mu. Handlers never read live
+	// images: they render a Snapshot, a deep copy taken under mu, and every
+	// change goes through a Service method that takes mu itself.
 	mu sync.Mutex
 	// failNext forces the next build to FAILED, the compensation-testing
 	// lever. Keyed by image name so one failing image does not poison a
@@ -54,9 +61,7 @@ func (s *Service) FailNextBuild(name string) {
 	s.failNext[name] = true
 }
 
-func (s *Service) takeFailFlag(name string) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+func (s *Service) takeFailFlagLocked(name string) bool {
 	if s.failNext[name] {
 		delete(s.failNext, name)
 		return true
@@ -64,9 +69,59 @@ func (s *Service) takeFailFlag(name string) bool {
 	return false
 }
 
-// Get returns an image by name or ARN.
+// Get returns an image by name or ARN. The pointer is live service state:
+// read it through Snapshot, change it through the Service's methods.
 func (s *Service) Get(region, identifier string) (*Image, bool) {
 	return s.collection(region).Get(nameOf(region, identifier))
+}
+
+// Snapshot deep-copies an image, its versions and their builds under the
+// lock, so a handler renders one consistent view rather than fields a build
+// timer is midway through changing.
+func (s *Service) Snapshot(img *Image) *Image {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return img.clone()
+}
+
+// Snapshots is List with every image copied under one acquisition of the
+// lock, so a list response cannot show two images from different instants.
+func (s *Service) Snapshots(region string) []*Image {
+	imgs := s.List(region)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]*Image, 0, len(imgs))
+	for _, img := range imgs {
+		out = append(out, img.clone())
+	}
+	return out
+}
+
+func (img *Image) clone() *Image {
+	c := *img
+	c.Tags = copyTags(img.Tags)
+	c.LatestActive = cloneStr(img.LatestActive)
+	c.LatestFailed = cloneStr(img.LatestFailed)
+	c.Versions = make([]*Version, 0, len(img.Versions))
+	for _, v := range img.Versions {
+		vc := *v
+		vc.Builds = make([]*Build, 0, len(v.Builds))
+		for _, b := range v.Builds {
+			bc := *b
+			bc.StateReason = cloneStr(b.StateReason)
+			vc.Builds = append(vc.Builds, &bc)
+		}
+		c.Versions = append(c.Versions, &vc)
+	}
+	return &c
+}
+
+func cloneStr(p *string) *string {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
 }
 
 // ResolveRunnable implements the vms package's ImageResolver: an image that
@@ -75,7 +130,12 @@ func (s *Service) Get(region, identifier string) (*Image, bool) {
 // never start.
 func (s *Service) ResolveRunnable(region, identifier string) (string, string, bool) {
 	img, ok := s.Get(region, identifier)
-	if !ok || img.LatestActive == nil {
+	if !ok {
+		return "", "", false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if img.LatestActive == nil {
 		return "", "", false
 	}
 	return imageARN(region, img.Name), *img.LatestActive, true
@@ -95,8 +155,32 @@ func (s *Service) List(region string) []*Image {
 	return out
 }
 
-// Create mints an image and its first version, then starts the build.
-func (s *Service) Create(region, name string, spec Spec) *Image {
+// Create refusals. The handler maps each to the service's recorded answer.
+var (
+	ErrImageExists     = errors.New("image already exists")
+	ErrSnapshotQuota   = errors.New("concurrent snapshot creates exceeded")
+	ErrImageBuilding   = errors.New("image is building")
+	ErrImageUpdating   = errors.New("image is updating")
+	ErrVersionNotFound = errors.New("version not found")
+)
+
+// Create mints an image and its first version, then starts the build. The
+// name check, the snapshot-create cap and the publish happen under one
+// acquisition of the lock: checked and then created in two steps, two
+// concurrent creates could both pass a cap only one fits under, or both
+// claim one name.
+func (s *Service) Create(region, name string, spec Spec) (*Image, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if q := s.SnapshotQuota; q != nil && !q.AllowSnapshotCreate(s.buildsInFlightLocked(region)) {
+		return nil, ErrSnapshotQuota
+	}
+	// The name stays reserved through the asynchronous delete window, so a
+	// create during it is refused rather than resurrecting the image.
+	if _, exists := s.Get(region, name); exists {
+		return nil, ErrImageExists
+	}
+
 	now := s.clock.Now()
 	img := &Image{
 		ID:           newUUID(),
@@ -112,16 +196,19 @@ func (s *Service) Create(region, name string, spec Spec) *Image {
 		MemoryMiB:    spec.MemoryMiB,
 		Tags:         map[string]string{},
 	}
-	v := s.mintVersion(img, "1.0", spec)
+	v := s.mintVersionLocked(img, "1.0", spec)
 	img.LatestVersion = v.Version
 	s.collection(region).Put(name, img)
-	s.startBuild(img, v, StateCreated)
-	return img
+	s.startBuildLocked(img, v, StateCreated)
+	return img.clone(), nil
 }
 
 // Update is a full replace that mints a new version, recorded: the PUT moves
-// the image through UPDATING and a rebuild appears as 2.0.
-func (s *Service) Update(img *Image, spec Spec) *Version {
+// the image through UPDATING and a rebuild appears as 2.0. It returns the
+// image as it stands after the update, for the response.
+func (s *Service) Update(img *Image, spec Spec) *Image {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	now := s.clock.Now()
 	img.State = StateUpdating
 	img.UpdatedAt = now
@@ -131,10 +218,10 @@ func (s *Service) Update(img *Image, spec Spec) *Version {
 	img.CodeURI = spec.CodeURI
 	img.MemoryMiB = spec.MemoryMiB
 
-	v := s.mintVersion(img, nextVersion(img.LatestVersion), spec)
+	v := s.mintVersionLocked(img, nextVersion(img.LatestVersion), spec)
 	img.LatestVersion = v.Version
-	s.startBuild(img, v, StateUpdated)
-	return v
+	s.startBuildLocked(img, v, StateUpdated)
+	return img.clone()
 }
 
 // Spec is the mutable half of an image, shared by create and update.
@@ -146,7 +233,7 @@ type Spec struct {
 	MemoryMiB    int
 }
 
-func (s *Service) mintVersion(img *Image, version string, spec Spec) *Version {
+func (s *Service) mintVersionLocked(img *Image, version string, spec Spec) *Version {
 	now := s.clock.Now()
 	v := &Version{
 		Version:      version,
@@ -178,13 +265,18 @@ func (s *Service) mintVersion(img *Image, version string, spec Spec) *Version {
 	return v
 }
 
-// startBuild walks PENDING → IN_PROGRESS → SUCCESSFUL, then settles the
+// startBuildLocked walks PENDING → IN_PROGRESS → SUCCESSFUL, then settles the
 // image into settledState. Each hop is a separate timer so every state is
 // observable to a poller rather than collapsing into one jump.
-func (s *Service) startBuild(img *Image, v *Version, settledState string) {
-	fail := s.takeFailFlag(img.Name)
+//
+// The caller holds s.mu. Each timer callback runs later on its own goroutine
+// under the real clock, so each takes s.mu for itself.
+func (s *Service) startBuildLocked(img *Image, v *Version, settledState string) {
+	fail := s.takeFailFlagLocked(img.Name)
 
 	s.clock.After(s.BuildDelay, func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
 		v.State = BuildInProgress
 		v.UpdatedAt = s.clock.Now()
 		for _, b := range v.Builds {
@@ -192,6 +284,8 @@ func (s *Service) startBuild(img *Image, v *Version, settledState string) {
 		}
 
 		s.clock.After(s.BuildDelay, func() {
+			s.mu.Lock()
+			defer s.mu.Unlock()
 			now := s.clock.Now()
 			v.UpdatedAt = now
 			if fail {
@@ -215,6 +309,8 @@ func (s *Service) startBuild(img *Image, v *Version, settledState string) {
 			// The image settles one hop after its version does, which is why
 			// a poll on the image sees CREATED only after the build lands.
 			s.clock.After(s.BuildDelay, func() {
+				s.mu.Lock()
+				defer s.mu.Unlock()
 				img.State = settledState
 				img.UpdatedAt = s.clock.Now()
 			})
@@ -255,12 +351,50 @@ func (img *Image) Building() bool {
 	return false
 }
 
+// SetVersionStatus applies a version status PATCH. A PATCH while the image
+// is mid-update is refused, recorded as a 409; the handler checks that on a
+// snapshot first so its answer keeps the recorded precedence over body
+// validation, and this checks it again under the lock so an update that
+// lands in between cannot slip past. A nil status changes nothing and
+// returns the current view.
+func (s *Service) SetVersionStatus(img *Image, version string, status *string) (*Image, *Version, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if img.State == StateUpdating {
+		return nil, nil, ErrImageUpdating
+	}
+	v, ok := img.Version(version)
+	if !ok {
+		return nil, nil, ErrVersionNotFound
+	}
+	if status != nil {
+		v.Status = *status
+		v.UpdatedAt = s.clock.Now()
+	}
+	snap := img.clone()
+	sv, _ := snap.Version(version)
+	return snap, sv, nil
+}
+
 // DeleteVersion starts a version draining. Recorded as asynchronous: the
-// response says DELETING and the version lingers.
-func (s *Service) DeleteVersion(img *Image, v *Version) {
+// response says DELETING and the version lingers. A version still building
+// is refused with ErrImageBuilding and its state, so the check and the
+// mark happen under one acquisition of the lock.
+func (s *Service) DeleteVersion(img *Image, version string) (state string, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	v, ok := img.Version(version)
+	if !ok {
+		return "", ErrVersionNotFound
+	}
+	if v.State == BuildPending || v.State == BuildInProgress {
+		return v.State, ErrImageBuilding
+	}
 	v.Deleting = true
 	v.UpdatedAt = s.clock.Now()
 	s.clock.After(s.BuildDelay, func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
 		remaining := img.Versions[:0]
 		for _, existing := range img.Versions {
 			if existing != v {
@@ -269,17 +403,28 @@ func (s *Service) DeleteVersion(img *Image, v *Version) {
 		}
 		img.Versions = remaining
 	})
+	return v.State, nil
 }
 
 // Delete starts an image draining. The name stays reserved for the window,
 // recorded: a create reusing it during the window is refused as already
-// existing.
-func (s *Service) Delete(img *Image) {
+// existing. An image with a version still building is refused with
+// ErrImageBuilding and the image's state, checked under the same lock as
+// the mark.
+func (s *Service) Delete(img *Image) (state string, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if img.Building() {
+		return img.State, ErrImageBuilding
+	}
 	img.State = StateDeleting
 	img.UpdatedAt = s.clock.Now()
 	s.clock.After(s.BuildDelay, func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
 		s.collection(img.Region).Delete(img.Name)
 	})
+	return img.State, nil
 }
 
 // nameOf accepts either a bare name or a full ARN, since the service takes
@@ -347,7 +492,12 @@ func (s *Service) SetTags(region, arn string, tags map[string]string) bool {
 // check, and zero would silently make the ceiling unreachable.
 func (s *Service) MemoryMiB(region, identifier string) int {
 	img, ok := s.Get(region, identifier)
-	if !ok || img.MemoryMiB == 0 {
+	if !ok {
+		return DefaultMemoryMiB
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if img.MemoryMiB == 0 {
 		return DefaultMemoryMiB
 	}
 	return img.MemoryMiB
@@ -356,6 +506,12 @@ func (s *Service) MemoryMiB(region, identifier string) int {
 // BuildsInFlight counts versions still building, for the concurrent
 // snapshot-create cap.
 func (s *Service) BuildsInFlight(region string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.buildsInFlightLocked(region)
+}
+
+func (s *Service) buildsInFlightLocked(region string) int {
 	n := 0
 	for _, img := range s.List(region) {
 		for _, v := range img.Versions {
