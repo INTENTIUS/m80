@@ -104,7 +104,18 @@ type VpcEgress struct {
 	SecurityGroupIds               []string
 	NetworkProtocol                string
 	AssociatedComputeResourceTypes []string
+
+	// ElasticIpType is ElasticIpConfiguration.Type, "" when the member was
+	// not sent. "None" and an absent member are different stored values: the
+	// guide says a change to None still makes a new version.
+	ElasticIpType string
 }
+
+// ElasticIpType enum.
+const (
+	ElasticIpNone           = "None"
+	ElasticIpServiceManaged = "ServiceManaged"
+)
 
 // Connector is one network connector.
 //

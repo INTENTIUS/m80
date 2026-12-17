@@ -356,7 +356,7 @@ func (s *Service) ConnectorARN(region, identifier string) string {
 }
 
 func sameConfig(a, b VpcEgress) bool {
-	return a.NetworkProtocol == b.NetworkProtocol &&
+	return a.NetworkProtocol == b.NetworkProtocol && a.ElasticIpType == b.ElasticIpType &&
 		sameStrings(a.SubnetIds, b.SubnetIds) &&
 		sameStrings(a.SecurityGroupIds, b.SecurityGroupIds) &&
 		sameStrings(a.AssociatedComputeResourceTypes, b.AssociatedComputeResourceTypes)

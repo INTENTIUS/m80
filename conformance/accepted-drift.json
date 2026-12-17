@@ -7,13 +7,6 @@
   ],
   "issues": [
     {
-      "issue": 110,
-      "title": "connectors: ElasticIpConfiguration",
-      "findings": [
-        "ADDED shape Lambda Core/NetworkConnectorVpcEgressConfiguration member ElasticIpConfiguration: ElasticIpConfiguration"
-      ]
-    },
-    {
       "issue": 112,
       "title": "images: stop dropping create/update inputs",
       "findings": [

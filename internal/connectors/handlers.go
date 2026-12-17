@@ -33,6 +33,9 @@ type configRequest struct {
 		SecurityGroupIds               []string `json:"SecurityGroupIds"`
 		NetworkProtocol                *string  `json:"NetworkProtocol"`
 		AssociatedComputeResourceTypes []string `json:"AssociatedComputeResourceTypes"`
+		ElasticIpConfiguration         *struct {
+			Type *string `json:"Type"`
+		} `json:"ElasticIpConfiguration"`
 	} `json:"VpcEgressConfiguration"`
 }
 
@@ -127,12 +130,16 @@ func validate(w http.ResponseWriter, req connectorRequest, requireName bool) (Vp
 		return zero, "", false
 	}
 	cfg := req.Configuration.VpcEgressConfiguration
-	return VpcEgress{
+	out := VpcEgress{
 		SubnetIds:                      cfg.SubnetIds,
 		SecurityGroupIds:               nonNil(cfg.SecurityGroupIds),
 		NetworkProtocol:                *cfg.NetworkProtocol,
 		AssociatedComputeResourceTypes: cfg.AssociatedComputeResourceTypes,
-	}, *req.OperatorRole, true
+	}
+	if cfg.ElasticIpConfiguration != nil {
+		out.ElasticIpType = *cfg.ElasticIpConfiguration.Type
+	}
+	return out, *req.OperatorRole, true
 }
 
 // modelConstraints checks only what the model itself pins, and only on
@@ -173,6 +180,21 @@ func modelConstraints(w http.ResponseWriter, req connectorRequest, requireName b
 		validationError(w, *cfg.NetworkProtocol, vpcPath+"networkProtocol",
 			enumConstraint(ProtocolIPv4, ProtocolDualStack))
 		return false
+	}
+	if e := cfg.ElasticIpConfiguration; e != nil {
+		// UNRECORDED: connector-elastic-ip-constraints — follow-the-model
+		// ElasticIpConfiguration.Type is required and an enum of None and
+		// ServiceManaged. Both failures use the constraint layer's recorded
+		// wording for other members; neither was recorded for this one.
+		path := vpcPath + "elasticIpConfiguration.type"
+		if e.Type == nil {
+			validationError(w, "null", path, "Member must not be null")
+			return false
+		}
+		if *e.Type != ElasticIpNone && *e.Type != ElasticIpServiceManaged {
+			validationError(w, *e.Type, path, enumConstraint(ElasticIpNone, ElasticIpServiceManaged))
+			return false
+		}
 	}
 	if len(cfg.AssociatedComputeResourceTypes) > 1 {
 		validationError(w, listValue(cfg.AssociatedComputeResourceTypes),

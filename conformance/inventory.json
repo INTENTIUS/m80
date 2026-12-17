@@ -1442,6 +1442,7 @@
         "type": "structure",
         "members": {
           "AssociatedComputeResourceTypes": "AssociatedComputeResourceTypesList",
+          "ElasticIpConfiguration": "ElasticIpConfiguration",
           "NetworkProtocol": "NetworkProtocol",
           "SecurityGroupIds": "NetworkConnectorSecurityGroupIds",
           "SubnetIds": "NetworkConnectorSubnetIds"

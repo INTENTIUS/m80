@@ -19,14 +19,16 @@ const AccountID = "000000000000"
 // configView renders the configuration union. Only VpcEgressConfiguration
 // exists in it today.
 func configView(c VpcEgress) map[string]any {
-	return map[string]any{
-		"VpcEgressConfiguration": map[string]any{
-			"SubnetIds":                      strs(c.SubnetIds),
-			"SecurityGroupIds":               strs(c.SecurityGroupIds),
-			"NetworkProtocol":                c.NetworkProtocol,
-			"AssociatedComputeResourceTypes": strs(c.AssociatedComputeResourceTypes),
-		},
+	vpc := map[string]any{
+		"SubnetIds":                      strs(c.SubnetIds),
+		"SecurityGroupIds":               strs(c.SecurityGroupIds),
+		"NetworkProtocol":                c.NetworkProtocol,
+		"AssociatedComputeResourceTypes": strs(c.AssociatedComputeResourceTypes),
 	}
+	if c.ElasticIpType != "" {
+		vpc["ElasticIpConfiguration"] = map[string]any{"Type": c.ElasticIpType}
+	}
+	return map[string]any{"VpcEgressConfiguration": vpc}
 }
 
 // base is CreateNetworkConnectorResponse and DeleteNetworkConnectorResponse:

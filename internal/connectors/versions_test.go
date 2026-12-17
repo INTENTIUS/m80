@@ -2,6 +2,7 @@ package connectors
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -165,5 +166,67 @@ func TestResolveNamesTheVersionAndItsState(t *testing.T) {
 	}
 	if _, _, ok := h.svc.ResolveConnector(region, arn+":3"); ok {
 		t.Error("an unknown version resolved")
+	}
+}
+
+func elasticBody(typ any) func(map[string]any) {
+	return func(b map[string]any) { vpc(b)["ElasticIpConfiguration"] = map[string]any{"Type": typ} }
+}
+
+func elasticType(doc map[string]any) any {
+	e, ok := vpc(map[string]any{"Configuration": doc["Configuration"]})["ElasticIpConfiguration"].(map[string]any)
+	if !ok {
+		return nil
+	}
+	return e["Type"]
+}
+
+// #110: ElasticIpConfiguration is stored, returned by Get and List's detail,
+// and a change to it makes a version.
+func TestElasticIpConfigurationRoundTripsAndVersions(t *testing.T) {
+	h := newHarness(t)
+	rec, doc := h.do("POST", "/2026-04-04/network-connectors", createBody("eip", elasticBody("ServiceManaged")))
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("create: status %d (%s)", rec.Code, rec.Body.String())
+	}
+	id := doc["Id"].(string)
+	if elasticType(doc) != "ServiceManaged" {
+		t.Errorf("create response: %v", doc["Configuration"])
+	}
+	h.clk.Advance(hop)
+	_, got := h.do("GET", connPath+id, nil)
+	if elasticType(got) != "ServiceManaged" {
+		t.Errorf("get: %v", got["Configuration"])
+	}
+
+	// The same configuration again is a no-op.
+	_, same := h.do("PUT", connPath+id, createBody("eip", elasticBody("ServiceManaged")))
+	if same["Version"] != float64(1) {
+		t.Errorf("an unchanged Elastic IP configuration made version %v", same["Version"])
+	}
+	// Changing it to None makes version 2; version 1 keeps ServiceManaged.
+	_, up := h.do("PUT", connPath+id, createBody("eip", elasticBody("None")))
+	if up["Version"] != float64(2) || elasticType(up) != "None" {
+		t.Errorf("update to None: %v", up)
+	}
+	_, v1 := h.do("GET", connPath+doc["Arn"].(string)+":1", nil)
+	if elasticType(v1) != "ServiceManaged" {
+		t.Errorf("version 1: %v", v1["Configuration"])
+	}
+	// Dropping the member is a change too, and the member is then absent.
+	_, bare := h.do("PUT", connPath+id, createBody("eip"))
+	if bare["Version"] != float64(3) || elasticType(bare) != nil {
+		t.Errorf("update without it: %v", bare)
+	}
+}
+
+func TestElasticIpConfigurationIsChecked(t *testing.T) {
+	h := newHarness(t)
+	for name, typ := range map[string]any{"bogus": "Static", "null": nil} {
+		rec, _ := h.do("POST", "/2026-04-04/network-connectors", createBody("e-"+name, elasticBody(typ)))
+		if rec.Code != http.StatusBadRequest || rec.Header().Get("X-Amzn-Errortype") != "ValidationException" ||
+			!strings.Contains(rec.Body.String(), "elasticIpConfiguration.type") {
+			t.Errorf("%s: status %d (%s)", name, rec.Code, rec.Body.String())
+		}
 	}
 }
