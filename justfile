@@ -10,7 +10,7 @@ ldflags := "-s -w -X github.com/intentius/m80.Version=" + version
 default:
     @just --list
 
-# Compile all packages (the cmd/m80 binary arrives with the emulator scaffold).
+# Compile all packages, including the cmd/m80 binary.
 build:
     go build -ldflags "{{ldflags}}" {{pkg}}
 
@@ -63,7 +63,7 @@ test:
 race:
     go test -race {{pkg}}
 
-# Lint with golangci-lint (matches CI once enabled).
+# Lint with golangci-lint. Not part of `check`.
 lint:
     golangci-lint run {{pkg}}
 
@@ -121,7 +121,7 @@ subset-floci endpoint="http://localhost:4566":
 uat-interface:
     ./uat/test_interface.sh
 
-# Bring up the k3d + m80 + operator stack for the UAT harness (#18).
+# Bring up the k3d + m80 + operator stack for the UAT harness.
 uat-up:
     ./uat/up.sh
 

@@ -4,7 +4,7 @@ Working in the INTENTIUS workspace, `../agents/shared.md` applies too. This file
 
 ## Setup and gate
 
-- The local gate is `just check`: build, vet, gofmt, race tests, docs consistency, the strict docs build (needs `mkdocs-material`), and the conformance suite against a freshly built binary. A change merges on it.
+- The local gate is `just check`: build, vet, gofmt, race tests, docs consistency, the strict docs build (needs `mkdocs-material`), the conformance suite against a freshly built binary, and the UAT interface check (`just uat-interface`). A change merges on it.
 - `just test` and `just race` are the quick loops. The race detector is part of the gate; code that touches `internal/vms` or `internal/images` state must pass it.
 
 ## Fidelity

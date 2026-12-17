@@ -46,7 +46,7 @@ Nothing here is required — m80 with no arguments is the one in the quick start
 | `-throttle-reason` | | `ThrottleReason` on throttles for the connector and tags families |
 | `-throttle-retry-after-seconds` | | `Retry-After` on throttles; `0` omits it |
 
-`scripts/docs-consistency.sh` fails the build when this table and the binary disagree in either direction, so a flag added without a row stops CI.
+`scripts/docs-consistency.sh` fails the build when the docs and the binary disagree. Every flag named anywhere in the README or `docs/` must exist, every flag the binary has must be named somewhere, and the operation counts quoted in prose must match the routes. A flag added without a mention stops CI.
 
 ## The whole loop, from nothing to a running VM
 
@@ -157,18 +157,18 @@ m80 -throttle-requests-per-interval 10 -throttle-interval-seconds 1 \
 
 `-throttle-reason` is observable on the connector and tags operations, whose models carry `TooManyRequestsException.Reason`. The MicroVM family has no such member and throttles as `ThrottlingException` instead.
 
-**The memory ceiling is the one that catches people.** 4096 MiB is the number recorded from a fresh AWS account, and at the 2048 MiB default tier it is two concurrent MicroVMs — a third gets `402 ServiceQuotaExceededException`. Since that recording, the ceiling has become visible directly: it is the Service Quotas entry "Max allocated MicroVM memory" (lambda, `L-CD1C0CC4`), and a fresh account read 8 GB there on 2026-08-06 — so the base varies per account, and yours is one CLI call away rather than an inference. The recorded 402 body names no number and no knob, so m80 logs one:
+**The memory ceiling is the one that catches people.** 4096 MiB is the number recorded from a fresh AWS account, and at the 2048 MiB default tier it is two concurrent MicroVMs — a third gets `402 ServiceQuotaExceededException`. The ceiling is visible directly: it is the Service Quotas entry "Max allocated MicroVM memory" (lambda, `L-CD1C0CC4`), and a fresh account read 8 GB there on 2026-08-06, so the base varies per account, and yours is one CLI call away rather than an inference. The recorded 402 body names no number and no knob, so m80 logs one:
 
 ```
 WARN run rejected: account memory ceiling reached allocatedMiB=4096 requestedMiB=2048
      ceilingMiB=4096 hint="raise -max-account-memory-mib, or 0 to uncap"
 ```
 
-Anything running more than two VMs at once — a ReplicaSet, an operator test suite — wants `-max-account-memory-mib` raised. Pointing KubeMicroVM's UAT at m80 lost twenty of twenty-eight cases to this before the ceiling was raised, and the operator reported it as a timeout.
+Anything running more than two VMs at once — a ReplicaSet, an operator test suite — wants `-max-account-memory-mib` raised. Without the raise, KubeMicroVM's UAT loses cases to this, and the operator reports it as a timeout.
 
 ## Pointing KubeMicroVM at m80
 
-The operator supports endpoint override out of the box (#17). All three of its SDK clients honor one env var on the operator deployment:
+The operator supports endpoint override out of the box. All three of its SDK clients honor one env var on the operator deployment:
 
 ```
 AWS_MICROVM_ENDPOINT=http://m80:4290
