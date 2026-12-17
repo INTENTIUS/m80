@@ -32,7 +32,13 @@ env:
   # The KubeMicroVM checkout the suite runs from. Bumping it is a deliberate
   # commit: their suite moving is exactly the event the matrix gate exists to
   # notice, so it must not move silently underneath a green run.
-  KUBEMICROVM_REF: b3886991604593ebe21fd9b690e8686f01291207
+  # v1.0.19, their latest published release.
+  KUBEMICROVM_REF: 77625b7ad1a750f97ff6c34da03066f3ca943b96
+  # The operator chart and the microvm CLI from that same release. up.sh's
+  # own default chart stays 1.0.12, because KubeMicroVM's gate relies on it
+  # (uat/README.md); this run sets the version it means.
+  CHART_VERSION: 1.0.19
+  MICROVM_CLI_VERSION: v1.0.19
 
 jobs:
   # The landing page's commands, literally. `docker run` the candidate, the
@@ -104,11 +110,15 @@ jobs:
       - name: the stack, on the candidate
         run: M80_IMAGE=m80:candidate ./uat/up.sh
 
+      # EMULATED:true is how their own gate runs the suite against m80: it
+      # skips the EKS-only Pod Identity checks rather than failing them.
       - name: their suite, unmodified
-        run: KUBEMICROVM="${GITHUB_WORKSPACE}/kubemicrovm" ./uat/run.sh || true
+        run: |
+          KUBEMICROVM="${GITHUB_WORKSPACE}/kubemicrovm" ./uat/run.sh \
+            --variable EMULATED:true || true
 
-      # The suite exiting non-zero is expected — thirteen failures are the
-      # recorded matrix. The gate is the exact set, both directions.
+      # The suite exiting non-zero is expected while uat/expected-failures.txt
+      # lists failures. The gate is the exact set, both directions.
       - name: the matrix holds
         run: python3 uat/assert-matrix.py uat-results/output.xml uat/expected-failures.txt
 
