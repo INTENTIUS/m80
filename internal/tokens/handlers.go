@@ -232,26 +232,30 @@ func (h *handlers) shellAuthToken(w http.ResponseWriter, r *http.Request) {
 		validationError(w, "Invalid request body")
 		return
 	}
-	// expirationInMinutes is required on this operation too; the model gives
-	// it no documented ceiling, so only the positive-integer floor applies.
-	if req.ExpirationInMinutes == nil {
-		nullConstraint(w, "expirationInMinutes")
-		return
-	}
-	if *req.ExpirationInMinutes < 1 {
-		validationError(w, "1 validation error detected: Value "+strconv.Itoa(*req.ExpirationInMinutes)+
-			" at 'expirationInMinutes' failed to satisfy constraint: Member must have value greater than or equal to 1")
+	// UNRECORDED: shell-token-expiry — extrapolate
+	// expirationInMinutes is required here too. The model gives this
+	// operation no documented ceiling; m80 applies the HTTP token's bounds,
+	// 1 to 60, rather than mint a token that outlives every other credential
+	// or overflows its expiry.
+	expiresIn, ok := expiry(w, req.ExpirationInMinutes)
+	if !ok {
 		return
 	}
 	if !h.vms.HasIngress(region, id, ShellIngress) {
 		validationError(w, "Shell access requires SHELL_INGRESS network connector to be configured on the MicroVM.")
 		return
 	}
-	t := h.svc.Issue(region, id, time.Duration(*req.ExpirationInMinutes)*time.Minute, false, nil, true)
+	t := h.svc.Issue(region, id, expiresIn, false, nil, true)
 	api.WriteJSON(w, http.StatusOK, map[string]any{
 		"authToken": map[string]any{HeaderName: t.Value},
 	})
 }
 
-// ShellIngress is the managed connector a shell token needs.
-const ShellIngress = "SHELL_INGRESS"
+// The managed ingress connectors the endpoint and the shell token ask about.
+// ShellIngress is the one a shell token needs; HTTPIngress or AllIngress
+// lets the HTTP endpoint serve.
+const (
+	ShellIngress = "SHELL_INGRESS"
+	HTTPIngress  = "HTTP_INGRESS"
+	AllIngress   = "ALL_INGRESS"
+)

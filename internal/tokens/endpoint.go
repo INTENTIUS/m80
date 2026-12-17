@@ -294,6 +294,18 @@ func (e *Endpoint) serve(w http.ResponseWriter, r *http.Request, region, id stri
 		return
 	}
 
+	// UNRECORDED: endpoint-no-http-ingress — reuse-recorded
+	// A VM whose ingress connectors name neither HTTP_INGRESS nor
+	// ALL_INGRESS, one run with SHELL_INGRESS alone say, has no HTTP way in,
+	// so its endpoint refuses with the recorded words for a token that does
+	// not authorize the request. No ingress list at all is the HTTP_INGRESS
+	// default. ALL_INGRESS is taken to include HTTP, as KubeMicroVM's UAT
+	// expects of the VMs it runs with it.
+	if !e.vms.HasIngress(region, id, HTTPIngress) && !e.vms.HasIngress(region, id, AllIngress) {
+		endpointError(w, http.StatusForbidden, "Token authentication failed")
+		return
+	}
+
 	// UNRECORDED: endpoint-port-denied — reuse-recorded
 	// The guide gives 403 for a port outside the token's allowedPorts. The
 	// body was never recorded, so it reuses the recorded words for a token

@@ -400,6 +400,64 @@ func TestShellAuthTokenOnTerminatedOrMissingVM(t *testing.T) {
 	}
 }
 
+// The shell token takes the HTTP token's bounds on expirationInMinutes, 1 to
+// 60, so no value can overflow its expiry (#117).
+func TestShellAuthTokenExpiryIsBounded(t *testing.T) {
+	h := newHarness(t, "RUNNING")
+	h.vms.ingress = []string{"SHELL_INGRESS"}
+	for _, m := range []int{0, -1, 61, 1 << 40, 153722867281} {
+		rec, doc := h.post("/2025-09-09/microvms/"+vmID+"/shell-auth-token", map[string]any{"expirationInMinutes": m})
+		if rec.Code != http.StatusBadRequest || rec.Header().Get("X-Amzn-Errortype") != "ValidationException" {
+			t.Errorf("%d: status %d %s, want 400 ValidationException", m, rec.Code, rec.Body.String())
+			continue
+		}
+		want := "at 'expirationInMinutes' failed to satisfy constraint"
+		if msg, _ := doc["message"].(string); !strings.Contains(msg, want) {
+			t.Errorf("%d: message %q", m, msg)
+		}
+	}
+	rec, doc := h.post("/2025-09-09/microvms/"+vmID+"/shell-auth-token", map[string]any{"expirationInMinutes": 60})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("60: status %d", rec.Code)
+	}
+	v := doc["authToken"].(map[string]any)[HeaderName].(string)
+	if got, valid := h.svc.Validate(v); !valid || got.ExpiresAt.Sub(got.IssuedAt) != time.Hour {
+		t.Errorf("60 minutes issued %+v valid=%v", got, valid)
+	}
+}
+
+// The HTTP endpoint serves a VM only if it has HTTP ingress: the default,
+// HTTP_INGRESS, or ALL_INGRESS. One run with other ingress alone is refused
+// as a token that does not authorize the request (#117).
+func TestEndpointNeedsHTTPIngress(t *testing.T) {
+	for _, c := range []struct {
+		ingress []string
+		want    int
+	}{
+		{nil, http.StatusOK},
+		{[]string{}, http.StatusOK},
+		{[]string{"HTTP_INGRESS"}, http.StatusOK},
+		{[]string{"ALL_INGRESS"}, http.StatusOK},
+		{[]string{"SHELL_INGRESS", "HTTP_INGRESS"}, http.StatusOK},
+		{[]string{"SHELL_INGRESS"}, http.StatusForbidden},
+		{[]string{"NO_INGRESS"}, http.StatusForbidden},
+	} {
+		h := newHarness(t, "RUNNING")
+		tok := h.issue(t, 60, allPorts())
+		h.vms.ingress = c.ingress
+		rec, _ := h.hit(tok, vmHost)
+		if rec.Code != c.want {
+			t.Errorf("%v: status %d, want %d", c.ingress, rec.Code, c.want)
+		}
+		if c.want == http.StatusForbidden && rec.Body.String() != "Token authentication failed" {
+			t.Errorf("%v: body %q, want the recorded refusal", c.ingress, rec.Body.String())
+		}
+		if c.want == http.StatusForbidden && h.vms.marker != 0 {
+			t.Errorf("%v: the refused request was recorded as traffic", c.ingress)
+		}
+	}
+}
+
 func TestShellAuthTokenStillValidatesExpiry(t *testing.T) {
 	h := newHarness(t, "RUNNING")
 	rec, doc := h.post("/2025-09-09/microvms/"+vmID+"/shell-auth-token", map[string]any{})
