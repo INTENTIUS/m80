@@ -14,6 +14,47 @@ default:
 build:
     go build -ldflags "{{ldflags}}" {{pkg}}
 
+# The local gate: what CI checks, in one command. Run it before every push.
+check: build vet fmt-check race docs-consistency docs-build conformance-local
+
+# go vet, as CI runs it.
+vet:
+    go vet {{pkg}}
+
+# Every flag and count the docs quote agrees with the binary.
+docs-consistency:
+    ./scripts/docs-consistency.sh
+
+# Build the documentation site with strict checking, as CI does.
+docs-build:
+    mkdocs build --strict
+
+# Conformance against a local binary on a spare port, as CI's job runs it.
+conformance-local port="4291":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    tmp="$(mktemp -d)"
+    go build -o "$tmp/m80" ./cmd/m80
+    "$tmp/m80" -addr ":{{port}}" -build-delay 300ms >"$tmp/m80.log" 2>&1 &
+    pid=$!
+    trap 'kill $pid 2>/dev/null || true' EXIT
+    for _ in $(seq 1 50); do
+        curl -sf http://localhost:{{port}}/_m80/health >/dev/null && break
+        sleep 0.2
+    done
+    go run ./conformance/cmd/conformance -endpoint http://localhost:{{port}} \
+        -poll-timeout 20 -vm-endpoint-rewrite http://localhost:{{port}}
+    curl -s http://localhost:{{port}}/_m80/health | python3 -c '
+    import json, sys
+    cov = json.load(sys.stdin)["coverage"]
+    if cov["notImplementedYet"]:
+        sys.exit("still pending: " + ", ".join(cov["notImplementedYet"]))
+    print(cov["implemented"], "of", len(cov["operations"]), "operations implemented")'
+
+# Start a release on main: `just release` (label auto) or `just release 0.5.0`.
+release label="auto":
+    gh workflow run publish.yml --repo INTENTIUS/m80 --ref main -f label={{label}}
+
 # Run the test suite.
 test:
     go test {{pkg}}
