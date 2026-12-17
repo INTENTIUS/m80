@@ -11,6 +11,7 @@
 package connectors
 
 import (
+	"strconv"
 	"time"
 
 	"github.com/intentius/m80/conformance"
@@ -134,4 +135,38 @@ type Connector struct {
 	LastUpdateStatus           *string
 	LastUpdateStatusReason     *string
 	LastUpdateStatusReasonCode *string
+
+	// Versions holds every version, oldest first, numbered from 1. Config
+	// and OperatorRole are always the latest version's.
+	Versions []Version
+}
+
+// Version is one immutable version of a connector: what a configuration
+// change makes, and what a version-qualified ARN pins.
+type Version struct {
+	Number       int64
+	Config       VpcEgress
+	OperatorRole string
+	Created      time.Time
+}
+
+// Latest is the newest version's number.
+func (c Connector) Latest() int64 { return int64(len(c.Versions)) }
+
+// VersionArn is the qualified ARN of version n.
+func (c Connector) VersionArn(n int64) string { return c.Arn + ":" + strconv.FormatInt(n, 10) }
+
+// VersionState is the state of version n. The latest version is the
+// connector's own state; an earlier one is ACTIVE until the connector is
+// being deleted, which takes every version with it.
+//
+// UNRECORDED: connector-version-state — extrapolate
+// The model gives each version a State and says nothing of how it moves. An
+// update leaves the connector ACTIVE and existing workloads undisturbed, so
+// a superseded version stays ACTIVE and runnable.
+func (c Connector) VersionState(n int64) string {
+	if n == c.Latest() || c.State == StateDeleting || c.State == StateDeleteFailed {
+		return c.State
+	}
+	return StateActive
 }

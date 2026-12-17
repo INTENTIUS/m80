@@ -284,3 +284,73 @@ func TestConnectorInUseFollowsTheVM(t *testing.T) {
 		t.Error("InUse true after the VM terminated")
 	}
 }
+
+// updateConnector changes a connector's subnet, which makes a new version.
+func (h *harness) updateConnector(t *testing.T, id string) {
+	t.Helper()
+	rec, _ := h.do("PUT", "/2026-04-04/network-connectors/"+id, map[string]any{
+		"Configuration": map[string]any{
+			"VpcEgressConfiguration": map[string]any{
+				"SubnetIds":                      []any{"subnet-00000000000000009"},
+				"SecurityGroupIds":               []any{"sg-00000000000000001"},
+				"NetworkProtocol":                "IPv4",
+				"AssociatedComputeResourceTypes": []any{"MicroVm"},
+			},
+		},
+		"ClientToken":  "update-" + id,
+		"OperatorRole": "arn:aws:iam::000000000000:role/operator",
+	})
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("update connector: status %d (%s)", rec.Code, rec.Body.String())
+	}
+}
+
+// #109: a pinned version runs, and the VM records the connector.
+func TestRunAcceptsAPinnedConnectorVersion(t *testing.T) {
+	h, conns := newConnectorHarness(t)
+	id, arn := h.createConnector(t, "egress")
+	h.updateConnector(t, id)
+	for _, pinned := range []string{arn + ":1", arn + ":2", arn} {
+		code, doc := h.runWith(t, map[string]any{"egressNetworkConnectors": []string{pinned}})
+		if code != http.StatusOK {
+			t.Fatalf("%s: status %d (%v)", pinned, code, doc)
+		}
+		if got := doc["egressNetworkConnectors"].([]any); got[0] != pinned {
+			t.Errorf("egressNetworkConnectors %v, want it as sent", got)
+		}
+	}
+	if !conns.InUse(region, id) {
+		t.Error("a VM run on a pinned version does not count as using the connector")
+	}
+}
+
+// #109: a version the connector does not have is the connector not-found.
+func TestRunRefusesAnUnknownConnectorVersion(t *testing.T) {
+	h, _ := newConnectorHarness(t)
+	_, arn := h.createConnector(t, "egress")
+	code, doc := h.runWith(t, map[string]any{"egressNetworkConnectors": []string{arn + ":7"}})
+	if code != http.StatusNotFound {
+		t.Fatalf("status %d, want 404 (%v)", code, doc)
+	}
+	if doc["message"] != "Network connector not found for: "+arn+":7" {
+		t.Errorf("message %v", doc["message"])
+	}
+}
+
+// #109: only an ACTIVE connector runs. The latest version is the connector's
+// state; a pinned earlier version stays ACTIVE while a newer one is not.
+func TestRunRefusesAConnectorThatIsNotActive(t *testing.T) {
+	h, conns := newConnectorHarness(t)
+	conns.FailNext("broken", "InvalidSubnet")
+	_, arn := h.createConnector(t, "broken")
+	code, doc := h.runWith(t, map[string]any{"egressNetworkConnectors": []string{arn}})
+	if code != http.StatusConflict {
+		t.Fatalf("a FAILED connector: status %d, want 409 (%v)", code, doc)
+	}
+	if !strings.Contains(doc["message"].(string), "FAILED") {
+		t.Errorf("message %v does not name the state", doc["message"])
+	}
+	if len(h.svc.List(region)) != 0 {
+		t.Error("a refused run left a VM behind")
+	}
+}

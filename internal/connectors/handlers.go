@@ -20,6 +20,7 @@ func Register(srv *api.Server, svc *Service) {
 	srv.Register("CreateNetworkConnector", h.create)
 	srv.Register("GetNetworkConnector", h.get)
 	srv.Register("ListNetworkConnectors", h.list)
+	srv.Register("ListNetworkConnectorVersions", h.listVersions)
 	srv.Register("UpdateNetworkConnector", h.update)
 	srv.Register("DeleteNetworkConnector", h.delete)
 }
@@ -267,11 +268,74 @@ func (h *handlers) lookup(w http.ResponseWriter, r *http.Request) (*Connector, b
 }
 
 func (h *handlers) get(w http.ResponseWriter, r *http.Request) {
-	conn, ok := h.lookup(w, r)
+	region := api.RegionFromRequest(r)
+	id := r.PathValue("Identifier")
+	conn, version, qualified, ok := h.svc.Lookup(region, id)
 	if !ok {
+		notFound(w, region, id)
 		return
 	}
-	api.WriteJSON(w, http.StatusOK, detail(h.svc.Snapshot(conn)))
+	snap := h.svc.Snapshot(conn)
+	if qualified {
+		api.WriteJSON(w, http.StatusOK, detailAt(snap, version))
+		return
+	}
+	api.WriteJSON(w, http.StatusOK, detail(snap))
+}
+
+// listVersions pages a connector's versions, oldest first, with Marker and
+// MaxItems, and filters on State.
+//
+// UNRECORDED: connector-versions-list — follow-the-model
+// ListNetworkConnectorVersions was never recorded. m80 follows the model:
+// the same paging and State filter as ListNetworkConnectors, a connector that
+// does not exist is ResourceNotFoundException, and the model's "specify an
+// unqualified identifier" is enforced as InvalidParameterValueException, the
+// one parameter error the operation lists. The order is m80's: version
+// number ascending.
+func (h *handlers) listVersions(w http.ResponseWriter, r *http.Request) {
+	region := api.RegionFromRequest(r)
+	id := r.PathValue("Identifier")
+	if _, _, qualified, ok := splitIdentifier(id); ok && qualified {
+		invalidParameter(w, "Identifier must not include a version: this operation lists every version of the connector")
+		return
+	}
+	conn, ok := h.svc.Get(region, id)
+	if !ok {
+		notFound(w, region, id)
+		return
+	}
+	q := r.URL.Query()
+	state, perr := paging.Enum(q, "State", StatePending, StateActive, StateInactive, StateFailed, StateDeleting, StateDeleteFailed)
+	if perr != nil {
+		perr.Write(w)
+		return
+	}
+	snap := h.svc.Snapshot(conn)
+	var matched []int64
+	for n := int64(1); n <= snap.Latest(); n++ {
+		if state == "" || snap.VersionState(n) == state {
+			matched = append(matched, n)
+		}
+	}
+	page, next, perr := paging.Slice(q, paging.Names{Max: "MaxItems", Token: "Marker"}, 100, "ListNetworkConnectorVersions|"+region+"|"+snap.ID+"|"+state, matched)
+	if perr != nil {
+		if perr.Kind == paging.BadToken {
+			invalidParameter(w, perr.Message)
+			return
+		}
+		perr.Write(w)
+		return
+	}
+	items := make([]any, 0, len(page))
+	for _, n := range page {
+		items = append(items, versionSummary(snap, n))
+	}
+	body := map[string]any{"NetworkConnectorVersions": items}
+	if next != "" {
+		body["NextMarker"] = next
+	}
+	api.WriteJSON(w, http.StatusOK, body)
 }
 
 // list pages with Marker and MaxItems, and filters on State. The model's

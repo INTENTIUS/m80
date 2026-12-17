@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -62,23 +63,68 @@ func (s *Service) takeFailFlagLocked(name string) (string, bool) {
 
 // Get resolves a connector by id, name or ARN. The model's identifier shape
 // admits all three, so a client that kept the ARN from create can read back
-// with it.
+// with it. A version suffix on an ARN is ignored here; Lookup honours it.
 func (s *Service) Get(region, identifier string) (*Connector, bool) {
+	base, _, _, ok := splitIdentifier(identifier)
+	if !ok {
+		return nil, false
+	}
+	return s.byBase(region, base)
+}
+
+func (s *Service) byBase(region, base string) (*Connector, bool) {
 	c := s.collection(region)
-	if conn, ok := c.Get(identifier); ok {
+	if conn, ok := c.Get(base); ok {
 		return conn, true
 	}
-	if i := strings.LastIndex(identifier, ":network-connector:"); i >= 0 {
-		if conn, ok := c.Get(identifier[i+len(":network-connector:"):]); ok {
-			return conn, true
-		}
-	}
 	for _, key := range c.Keys() {
-		if conn, ok := c.Get(key); ok && conn.Name == identifier {
+		if conn, ok := c.Get(key); ok && conn.Name == base {
 			return conn, true
 		}
 	}
 	return nil, false
+}
+
+const arnMarker = ":network-connector:"
+
+// splitIdentifier separates an identifier into the connector it names and the
+// version it pins. Only an ARN can pin one: the model's version suffix is
+// ":" and a number from 1, and ids and names have no colon. ok is false for
+// a suffix that is not such a number, which names nothing.
+func splitIdentifier(identifier string) (base string, version int64, qualified, ok bool) {
+	i := strings.LastIndex(identifier, arnMarker)
+	if i < 0 {
+		return identifier, 0, false, true
+	}
+	tail := identifier[i+len(arnMarker):]
+	j := strings.LastIndex(tail, ":")
+	if j < 0 {
+		return tail, 0, false, true
+	}
+	digits := tail[j+1:]
+	n, err := strconv.ParseInt(digits, 10, 64)
+	if err != nil || digits[0] < '1' || digits[0] > '9' {
+		return "", 0, false, false
+	}
+	return tail[:j], n, true, true
+}
+
+// Lookup is Get with the version: version is 0 and qualified false for an
+// unqualified identifier. found is false when the connector is missing or the
+// pinned version does not exist.
+func (s *Service) Lookup(region, identifier string) (conn *Connector, version int64, qualified, found bool) {
+	base, version, qualified, ok := splitIdentifier(identifier)
+	if !ok {
+		return nil, 0, false, false
+	}
+	conn, ok = s.byBase(region, base)
+	if !ok {
+		return nil, 0, false, false
+	}
+	if qualified && version > s.Snapshot(conn).Latest() {
+		return nil, 0, false, false
+	}
+	return conn, version, qualified, true
 }
 
 // ByName finds a connector by name, for the create-time uniqueness check.
@@ -155,6 +201,7 @@ func (s *Service) Create(region, account, name, operatorRole, clientToken string
 		Config:       cfg,
 		State:        StatePending,
 		ClientToken:  clientToken,
+		Versions:     []Version{{Number: 1, Config: cfg, OperatorRole: operatorRole, Created: s.clock.Now()}},
 	}
 	s.collection(region).Put(id, conn)
 
@@ -211,6 +258,7 @@ func (s *Service) Update(conn *Connector, cfg *VpcEgress, operatorRole string) e
 	}
 
 	unchanged := cfg == nil || sameConfig(conn.Config, *cfg)
+	roleChanged := operatorRole != "" && operatorRole != conn.OperatorRole
 	if cfg != nil {
 		conn.Config = *cfg
 	}
@@ -218,6 +266,16 @@ func (s *Service) Update(conn *Connector, cfg *VpcEgress, operatorRole string) e
 		conn.OperatorRole = operatorRole
 	}
 	now := s.clock.Now()
+	// UNRECORDED: connector-version-noop — follow-the-model
+	// Each configuration change makes a new version; an update that changes
+	// nothing returns the current one ("a no-op update returns the current
+	// version number", UpdateNetworkConnectorResponse). A changed operator
+	// role counts as a change: it is a member of the version.
+	if !unchanged || roleChanged {
+		conn.Versions = append(conn.Versions, Version{
+			Number: conn.Latest() + 1, Config: conn.Config, OperatorRole: conn.OperatorRole, Created: now,
+		})
+	}
 	conn.LastModified = &now
 
 	status := UpdateSuccessful
@@ -269,21 +327,26 @@ func (s *Service) InUse(region, id string) bool {
 }
 
 // ResolveConnector implements the vms package's ConnectorResolver: the id of
-// the connector this identifier names, by id, name or ARN, as Get resolves.
+// the connector this identifier names, and the state of the version it names.
+// An ARN pinned to a version names that version; any other identifier names
+// the latest. found is false for a connector or version that does not exist.
 //
-// A DELETING connector does not resolve: it is on its way out, and a VM run
-// with it would outlive it.
-func (s *Service) ResolveConnector(region, identifier string) (string, bool) {
-	conn, ok := s.Get(region, identifier)
+// A DELETING connector is not found: it is on its way out, and a VM run with
+// it would outlive it.
+func (s *Service) ResolveConnector(region, identifier string) (id, state string, found bool) {
+	conn, version, qualified, ok := s.Lookup(region, identifier)
 	if !ok {
-		return "", false
+		return "", "", false
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if conn.State == StateDeleting {
-		return "", false
+		return "", "", false
 	}
-	return conn.ID, true
+	if !qualified {
+		version = conn.Latest()
+	}
+	return conn.ID, conn.VersionState(version), true
 }
 
 // ConnectorARN is the ARN the not-found message names: the identifier itself

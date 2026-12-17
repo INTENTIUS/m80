@@ -70,6 +70,7 @@ var Routes = []Route{
 	{"CreateNetworkConnector", "POST", "/2026-04-04/network-connectors"},
 	{"ListNetworkConnectors", "GET", "/2026-04-04/network-connectors"},
 	{"GetNetworkConnector", "GET", "/2026-04-04/network-connectors/{Identifier}"},
+	{"ListNetworkConnectorVersions", "GET", "/2026-04-04/network-connectors/{Identifier}/versions"},
 	{"UpdateNetworkConnector", "PUT", "/2026-04-04/network-connectors/{Identifier}"},
 	{"DeleteNetworkConnector", "DELETE", "/2026-04-04/network-connectors/{Identifier}"},
 }

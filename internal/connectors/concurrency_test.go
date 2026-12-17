@@ -86,12 +86,12 @@ func TestDeletingConnectorDoesNotResolve(t *testing.T) {
 	h := newHarness(t)
 	id, _ := h.create(t, "conn")
 	h.clk.Advance(hop)
-	if _, ok := h.svc.ResolveConnector(region, id); !ok {
+	if _, _, ok := h.svc.ResolveConnector(region, id); !ok {
 		t.Fatal("an ACTIVE connector did not resolve")
 	}
 	conn, _ := h.svc.Get(region, id)
 	h.svc.Delete(conn)
-	if _, ok := h.svc.ResolveConnector(region, id); ok {
+	if _, _, ok := h.svc.ResolveConnector(region, id); ok {
 		t.Error("a DELETING connector resolved")
 	}
 }

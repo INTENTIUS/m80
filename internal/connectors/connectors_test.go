@@ -112,9 +112,11 @@ func TestCreateIsAcceptedAndPending(t *testing.T) {
 	if arn, _ := doc["Arn"].(string); !strings.HasSuffix(arn, ":network-connector:"+id) {
 		t.Errorf("Arn %q", arn)
 	}
-	// Create's recorded member set is exactly these six.
+	// Create's recorded member set was these six; since 2026-10-12 the model
+	// adds the version it made, and the service answers with it (#109).
 	want := map[string]bool{"Arn": true, "Name": true, "Id": true,
-		"Configuration": true, "OperatorRole": true, "State": true}
+		"Configuration": true, "OperatorRole": true, "State": true,
+		"Version": true, "VersionArn": true}
 	for k := range doc {
 		if !want[k] {
 			t.Errorf("create response carries unrecorded member %q", k)
@@ -149,7 +151,7 @@ func TestConnectorSettlesToActive(t *testing.T) {
 	// Absent, not null: a connector that has never been updated carries no
 	// update status at all in the recorded response.
 	for _, member := range []string{"LastUpdateStatus", "LastUpdateStatusReason",
-		"LastUpdateStatusReasonCode", "StateReasonCode", "Version"} {
+		"LastUpdateStatusReasonCode", "StateReasonCode", "VersionArn"} {
 		if _, has := doc[member]; has {
 			t.Errorf("%s present on a never-updated connector; recorded response omits it", member)
 		}

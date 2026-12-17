@@ -34,7 +34,7 @@ KubeMicroVM uses four AWS SDK clients and no others:
 | Client | For | m80 |
 |---|---|---|
 | `lambdamicrovms` | everything the CRs do | 24 operations |
-| `lambdacore` | network connectors | 5 operations |
+| `lambdacore` | network connectors | 6 operations |
 | `sts` | the startup connectivity gate | `-serve-sts` |
 | `servicequotas` | `QuotaDiscovery`, off by default | not emulated |
 

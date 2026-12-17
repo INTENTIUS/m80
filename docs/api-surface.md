@@ -35,9 +35,9 @@ Where both are silent, a [recording](conformance.md) of the live service decides
 
 The shell token operation backs `microvm exec`.
 
-### Lambda Core — 5 operations
+### Lambda Core — 6 operations
 
-`CreateNetworkConnector`, `GetNetworkConnector`, `ListNetworkConnectors`, `UpdateNetworkConnector` and `DeleteNetworkConnector`, under `/2026-04-04/network-connectors`.
+`CreateNetworkConnector`, `GetNetworkConnector`, `ListNetworkConnectors`, `ListNetworkConnectorVersions`, `UpdateNetworkConnector` and `DeleteNetworkConnector`, under `/2026-04-04/network-connectors`.
 
 ## Recorded behaviour the model does not state
 
@@ -106,7 +106,9 @@ An image's tags appear in its own responses. VMs and connectors accept tags, but
 
 ## Network connectors
 
-Create and Delete return `Arn`, `Name`, `Id`, `Configuration`, `OperatorRole` and `State`. Get adds `LastModified` with the state and update status members. Update adds `LastModified` and the update status, without `StateReason`. Only the list shape, `NetworkConnectorSummary`, carries `Type`. m80 omits a member the recording lacks rather than sending `null`. A connector never updated has no `LastUpdateStatus`, and `ListNetworkConnectors` has no `NextMarker`.
+Create and Delete return `Arn`, `Name`, `Id`, `Configuration`, `OperatorRole`, `State`, `Version` and `VersionArn`. Get adds `LastModified` with the state and update status members. Update adds `LastModified` and the update status, without `StateReason`. Only the list shape, `NetworkConnectorSummary`, carries `Type`. m80 omits a member the recording lacks rather than sending `null`. A connector never updated has no `LastUpdateStatus`, and `ListNetworkConnectors` has no `NextMarker`.
+
+A connector has versions. Create makes version 1, and each update that changes the configuration or operator role makes the next; an update that changes nothing returns the current version. An unqualified `Arn` means the latest version, and `…:network-connector:<id>:<n>` pins version `n`. `GetNetworkConnector` with a pinned ARN returns that version, with `VersionArn` and without `LatestVersion`. `ListNetworkConnectorVersions` takes an unqualified identifier and pages with `Marker` and `MaxItems`. `RunMicrovm` resolves a pinned ARN to its version, and answers 404 for a version that does not exist. A connector, or pinned version, that is not `ACTIVE` gets 409 `ConflictException`. List lengths come from the model's own limits: sixteen security groups, sixteen subnets.
 
 | Kind | Error type | Body | Shape |
 |---|---|---|---|

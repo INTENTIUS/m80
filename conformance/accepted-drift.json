@@ -7,28 +7,6 @@
   ],
   "issues": [
     {
-      "issue": 109,
-      "title": "connectors: version-qualified ARNs, ListNetworkConnectorVersions, and ACTIVE-only runs",
-      "findings": [
-        "ADDED op UpdateNetworkConnector error NetworkConnectorLimitExceededException",
-        "ADDED shape Lambda Core/CreateNetworkConnectorResponse member Version: NetworkConnectorVersion",
-        "ADDED shape Lambda Core/CreateNetworkConnectorResponse member VersionArn: NetworkConnectorArn",
-        "ADDED shape Lambda Core/DeleteNetworkConnectorResponse member Version: NetworkConnectorVersion",
-        "ADDED shape Lambda Core/DeleteNetworkConnectorResponse member VersionArn: NetworkConnectorArn",
-        "ADDED shape Lambda Core/GetNetworkConnectorResponse member LatestVersion: NetworkConnectorVersion",
-        "ADDED shape Lambda Core/GetNetworkConnectorResponse member LatestVersionArn: NetworkConnectorArn",
-        "ADDED shape Lambda Core/GetNetworkConnectorResponse member VersionArn: NetworkConnectorArn",
-        "ADDED shape Lambda Core/NetworkConnectorSummary member LatestVersion: NetworkConnectorVersion",
-        "ADDED shape Lambda Core/NetworkConnectorSummary member LatestVersionArn: NetworkConnectorArn",
-        "ADDED shape Lambda Core/UpdateNetworkConnectorResponse member Version: NetworkConnectorVersion",
-        "ADDED shape Lambda Core/UpdateNetworkConnectorResponse member VersionArn: NetworkConnectorArn",
-        "CHANGED shape Lambda Core/NetworkConnectorArn pattern: (arn:aws[a-zA-Z-]*:lambda:(eusc-)?[a-z]{2}((-gov)|(-iso([a-z]?)))?-[a-z]+-\\d{1}:\\d{12}:network-connector:[a-zA-Z0-9-_]+(:[1-9]|[1-9][0-9]+)?) -> (arn:aws[a-zA-Z-]*:lambda:(eusc-)?[a-z]{2}((-gov)|(-iso([a-z]?)))?-[a-z]+-\\d{1}:\\d{12}:network-connector:[a-zA-Z0-9-_]+(:[1-9][0-9]*)?)",
-        "CHANGED shape Lambda Core/NetworkConnectorName pattern: (arn:aws[a-zA-Z-]*:lambda:(eusc-)?[a-z]{2}((-gov)|(-iso([a-z]?)))?-[a-z]+-\\d{1}:\\d{12}:network-connector:[a-zA-Z0-9-_]+(:[1-9]|[1-9][0-9]+)?)|[a-zA-Z0-9_-]{1,64} -> (arn:aws[a-zA-Z-]*:lambda:(eusc-)?[a-z]{2}((-gov)|(-iso([a-z]?)))?-[a-z]+-\\d{1}:\\d{12}:network-connector:[a-zA-Z0-9-_]+(:[1-9][0-9]*)?)|[a-zA-Z0-9_-]{1,64}",
-        "CHANGED shape Lambda Core/NetworkConnectorVersion min: 0 -> 1",
-        "UNROUTED op ListNetworkConnectorVersions"
-      ]
-    },
-    {
       "issue": 110,
       "title": "connectors: ElasticIpConfiguration",
       "findings": [
