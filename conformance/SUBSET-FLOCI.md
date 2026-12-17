@@ -86,3 +86,9 @@ chant's `MicrovmApp` emits this type when VPC egress is requested, so it is CFN-
 ## What is deliberately out
 
 Auth tokens, the per-VM endpoint, idle and suspend timers, suspend and resume, tags, and the managed base-image catalog. None is reachable through a CloudFormation template, so holding a CFN-sufficient target to them would be asking for work no consumer of that target can use. m80 implements all of them and is held to `-tier all` instead.
+
+## Building the floci module
+
+floci is Quarkus. Services are JAX-RS controllers registered in `ResolvedServiceCatalog` as descriptors that claim requests by sigv4 signing name, and rest-json dispatch then falls to JAX-RS path matching. Both MicroVM services sign as `lambda`, so their requests arrive under floci's lambda claim and route by path. Their URI families (`/2025-09-09/`, `/2026-04-04/`, and tags at `/2017-03-31/tags/`) collide with nothing the existing `LambdaController` serves.
+
+CloudFormation provisioning has two plug points. The older one is a switch in `CloudFormationResourceProvisioner` that calls services in-process. The newer one is the `CfnResourceProvisioner` interface with `CloudFormationResourceRegistry`, with `SqsCfnProvisioner` as the example. New resource types use the newer one.

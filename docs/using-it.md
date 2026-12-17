@@ -1,6 +1,6 @@
 # Using it
 
-The operator is the reason m80 exists, but it is a standalone target for anything speaking the MicroVMs API. The M-80 is the most famous firecracker there is, and m80 emulates a Firecracker-backed service.
+## Start it
 
 ```sh
 docker run --rm -p 4290:4290 ghcr.io/intentius/m80
@@ -8,7 +8,7 @@ docker run --rm -p 4290:4290 ghcr.io/intentius/m80
 curl -s localhost:4290/_m80/health | jq '.coverage.implemented, .coverage.total'
 ```
 
-Point any SDK at it with an endpoint override — m80 reads the region out of the sigv4 credential scope, so one instance serves every region and the credentials need not be real:
+Point any AWS SDK at it with an endpoint override. Any credentials work. m80 takes the region from the sigv4 credential scope, so one instance serves every region.
 
 ```sh
 aws configure set aws_access_key_id test
@@ -24,9 +24,25 @@ cfg, _ := config.LoadDefaultConfig(ctx,
     config.WithBaseEndpoint("http://localhost:4290"))
 ```
 
-## Every flag
+## Give this to your agent
 
-Nothing here is required — m80 with no arguments is the one in the quick start.
+```
+An AWS Lambda MicroVMs emulator runs at http://localhost:4290
+(docker run --rm -p 4290:4290 ghcr.io/intentius/m80). Use any AWS SDK or the
+AWS CLI with an endpoint override and any credentials; the region comes from
+the request signature.
+
+  aws --endpoint-url http://localhost:4290 --region us-east-2 lambda-microvms list-microvm-images
+
+It emulates the control plane only and never runs your artifact. Terminated
+VMs stay listed, and an image with a live VM cannot be deleted, as on AWS.
+What it emulates: https://intentius.github.io/m80/scope/
+Where it answers without a recording: https://intentius.github.io/m80/unrecorded/
+```
+
+## Flags
+
+None is required.
 
 | Flag | Default | What it does |
 |------|---------|--------------|
@@ -36,7 +52,7 @@ Nothing here is required — m80 with no arguments is the one in the quick start
 | `-build-delay` | `1s` | How long one build state transition takes on the injected clock |
 | `-vm-stub-body` | | File whose contents a VM's endpoint returns, instead of m80's default |
 | `-vm-tls-addr` | off | Also serve HTTPS on this address, with a self-signed certificate for `*.lambda-microvm.<region>.on.aws`, so a VM's endpoint answers at `https://<endpoint>/` once the name resolves to m80 |
-| `-serve-sts` | off | Answer `sts:GetCallerIdentity`, for a consumer whose startup gate calls it. Not an STS emulation — every other action gets 501 |
+| `-serve-sts` | off | Answer `sts:GetCallerIdentity`, for a consumer whose startup gate calls it. Every other STS action gets 501 |
 | `-enable-injection` | off | Expose the failure-injection levers at `POST /_m80/inject` |
 | `-max-account-memory-mib` | `4096` | Account allocated-memory ceiling across running VMs; `0` to uncap |
 | `-max-microvms` | uncapped | Cap on non-terminal VMs |
@@ -46,11 +62,9 @@ Nothing here is required — m80 with no arguments is the one in the quick start
 | `-throttle-reason` | | `ThrottleReason` on throttles for the connector and tags families |
 | `-throttle-retry-after-seconds` | | `Retry-After` on throttles; `0` omits it |
 
-`scripts/docs-consistency.sh` fails the build when the docs and the binary disagree. Every flag named anywhere in the README or `docs/` must exist, every flag the binary has must be named somewhere, and the operation counts quoted in prose must match the routes. A flag added without a mention stops CI.
+## A VM from nothing
 
-## The whole loop, from nothing to a running VM
-
-Every operation the AWS CLI knows works against m80. The one thing worth saying up front is that the identifier flags are not uniform — images take `--image-identifier`, VMs take `--microvm-identifier` — which is the service's naming, not m80's.
+Images take `--image-identifier` and VMs take `--microvm-identifier`. That is the service's naming.
 
 ```sh
 export AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test
@@ -76,21 +90,13 @@ mv resume-microvm  --microvm-identifier "$VM"
 mv terminate-microvm --microvm-identifier "$VM"
 ```
 
-Terminated VMs stay listed, and an image cannot be deleted while a live VM references it. Both are recorded behaviour, and both surprise people.
+State lives in memory, and a restart gives a clean account. As on AWS, image names stay reserved while a delete drains. Restart between suite runs, or the second run fails on `already exists`.
 
-Everything is in memory and nothing is written, so a restart is a clean account. m80 is stateful within a run — image names stay reserved through the async delete window, exactly as the real service does — so a suite that runs twice against one instance will fail the second time on `already exists`. That is fidelity, not a bug; restart between runs.
-
-## Making a build take as long as you want
-
-Transitions run on an injected clock, so `-build-delay` decides how long a build takes to become runnable. Short for tests, longer for a demo where the intermediate states should be visible:
-
-```sh
-docker run --rm -p 4290:4290 ghcr.io/intentius/m80 -build-delay 300ms
-```
+Builds move on an injected clock. `-build-delay 300ms` suits tests; a longer delay lets a demo show each state.
 
 ## Making things fail on purpose
 
-Failure paths are what a consumer most needs a test target for, and they are the ones real AWS will not produce on request. `-enable-injection` exposes the levers to any client:
+Real AWS will not fail a build or a connector on request. m80 does when started with `-enable-injection`.
 
 ```sh
 docker run --rm -p 4290:4290 ghcr.io/intentius/m80 -enable-injection
@@ -103,11 +109,11 @@ curl -X POST localhost:4290/_m80/inject \
      -d '{"target":"connector","name":"egress","reasonCode":"SubnetOutOfIPAddresses"}'
 ```
 
-Off by default: nothing under `/_m80/` is signed, so the flag is the consent. The response carries `"injected": true`, which a state m80 reached on its own never does — so a test cannot mistake an injected failure for a real one. See [lifecycle](lifecycle.md#drift-levers).
+[Lifecycle](lifecycle.md#drift-levers) has the details.
 
 ## Calling a VM's endpoint
 
-Each VM gets an endpoint hostname, and m80 answers it from the same process. Issue a token, then present it as `X-aws-proxy-auth`:
+m80 answers each VM's endpoint hostname itself. Issue a token and send it as `X-aws-proxy-auth`.
 
 ```sh
 TOK=$(curl -s -X POST "$M80/2025-09-09/microvms/$VM/auth-token" \
@@ -118,72 +124,40 @@ TOK=$(curl -s -X POST "$M80/2025-09-09/microvms/$VM/auth-token" \
 curl "$M80/" -H "Host: $(curl -s "$M80/2025-09-09/microvms/$VM" | jq -r .endpoint)" \
   -H "X-aws-proxy-auth: $TOK"
 
-# or by path, when forging a Host header is inconvenient
+# or by path, when setting a Host header is awkward
 curl "$M80/_m80/vm/$VM/" -H "X-aws-proxy-auth: $TOK"
 ```
 
-The service hands the endpoint out as HTTPS. To call it exactly that way, start m80 with `-vm-tls-addr :8443` and send the hostname to that port. The certificate is self-signed, minted at startup for `*.lambda-microvm.<region>.on.aws`, so the client skips verification:
+For HTTPS, as the service hands the endpoint out, start m80 with `-vm-tls-addr :8443`. Its certificate is self-signed, so skip verification.
 
 ```sh
 EP=$(curl -s "$M80/2025-09-09/microvms/$VM" | jq -r .endpoint)
 curl -k --connect-to "$EP:443:localhost:8443" "https://$EP/" -H "X-aws-proxy-auth: $TOK"
 ```
 
-In a test environment, point DNS for `lambda-microvm.<region>.on.aws` and the names under it at m80 and forward port 443 to the HTTPS port; then `curl -k https://$EP/` works unchanged. The [KubeMicroVM harness](kubemicrovm.md#calling-vm-endpoints-from-the-suite) does this. The HTTPS listener answers everything the HTTP one does, not only endpoints.
+For plain `curl -k https://$EP/`, resolve `lambda-microvm.<region>.on.aws` and its subdomains to m80 and forward port 443 to the HTTPS port. The [KubeMicroVM harness](kubemicrovm.md#vm-endpoints-in-the-suite) does this. The HTTPS listener also serves the whole API.
 
-The response body is m80's default stub, or whatever `-vm-stub-body <file>` points at — against real AWS this is the image's own app, so it is the one part of the endpoint m80 cannot copy. Either way an `X-M80-State-Marker` header carries a counter that survives suspend and resume, so a client can prove the VM kept its state.
+The body is m80's stub, or the file `-vm-stub-body` names; on AWS it is your image's app. An `X-M80-State-Marker` header carries a counter that survives suspend and resume. [API surface](api-surface.md#the-vm-endpoint) lists the recorded status codes.
 
-Everything else about the endpoint is recorded rather than guessed, as of 2026-08-01:
+## Quotas and throttles
 
-| Situation | Answer |
-|---|---|
-| No token, or one that cannot be parsed | `403 Request missing authentication` |
-| A token for another VM, or a hostname naming none | `403 Token authentication failed` |
-| A token that does not grant the port | `200` — `allowedPorts` does not gate this endpoint |
-| Suspended, `autoResumeEnabled` set | `200`, and the VM is `RUNNING` afterwards |
-| Suspended without it, or terminated | `502` with an empty body |
-
-## Throttles and quotas
-
-The account memory ceiling is recorded live and on by default: six concurrent `RunMicrovm` calls on a fresh account admit two 2048 MiB VMs and reject four with `402 ServiceQuotaExceededException`. Throttling was never observed against the real service — the memory ceiling fires first and hides it — so it is off unless asked for.
-
-```sh
-m80 -max-account-memory-mib 8192          # raise the recorded 4096 ceiling
-m80 -max-microvms 3                       # cap by count instead
-m80 -max-concurrent-snapshot-creates 1    # cap in-flight image builds
-m80 -throttle-requests-per-interval 10 -throttle-interval-seconds 1 \
-    -throttle-reason CallerRateLimitExceeded -throttle-retry-after-seconds 5
-```
-
-`-throttle-reason` is observable on the connector and tags operations, whose models carry `TooManyRequestsException.Reason`. The MicroVM family has no such member and throttles as `ThrottlingException` instead.
-
-**The memory ceiling is the one that catches people.** 4096 MiB is the number recorded from a fresh AWS account, and at the 2048 MiB default tier it is two concurrent MicroVMs — a third gets `402 ServiceQuotaExceededException`. The ceiling is visible directly: it is the Service Quotas entry "Max allocated MicroVM memory" (lambda, `L-CD1C0CC4`), and a fresh account read 8 GB there on 2026-08-06, so the base varies per account, and yours is one CLI call away rather than an inference. The recorded 402 body names no number and no knob, so m80 logs one:
+The account memory ceiling defaults to 4096 MiB, as recorded on a fresh account. That fits two VMs at the 2048 MiB default tier; a third gets `402 ServiceQuotaExceededException`. Accounts vary. Yours is the Service Quotas entry "Max allocated MicroVM memory" (lambda, `L-CD1C0CC4`). The 402 body names no number, so m80 logs one:
 
 ```
 WARN run rejected: account memory ceiling reached allocatedMiB=4096 requestedMiB=2048
      ceilingMiB=4096 hint="raise -max-account-memory-mib, or 0 to uncap"
 ```
 
-Anything running more than two VMs at once — a ReplicaSet, an operator test suite — wants `-max-account-memory-mib` raised. Without the raise, KubeMicroVM's UAT loses cases to this, and the operator reports it as a timeout.
+Raise it when more than two VMs run at once. KubeMicroVM reports this rejection as a timeout. Throttling is off by default, because the real service never throttled before the memory ceiling fired.
 
-## Pointing KubeMicroVM at m80
-
-The operator supports endpoint override out of the box. All three of its SDK clients honor one env var on the operator deployment:
-
+```sh
+m80 -max-account-memory-mib 8192          # raise the ceiling
+m80 -max-microvms 3                       # cap by count instead
+m80 -max-concurrent-snapshot-creates 1    # cap in-flight image builds
+m80 -throttle-requests-per-interval 10 -throttle-interval-seconds 1 \
+    -throttle-reason CallerRateLimitExceeded -throttle-retry-after-seconds 5
 ```
-AWS_MICROVM_ENDPOINT=http://m80:4290
-```
 
-The `microvm` CLI's default token path goes through the operator's sub-resource and needs nothing. The CLI's `--direct` debug flag builds its own SDK client, which follows `AWS_ENDPOINT_URL`.
+`-throttle-reason` appears only on connector and tags operations; see [API surface](api-surface.md#errors-throttles-and-quotas).
 
-One more flag matters for that path: the operator's startup gate calls `sts:GetCallerIdentity` before it will report ready. Point `AWS_ENDPOINT_URL_STS` on the operator at an m80 started with `-serve-sts`, which answers that one action. It is a shim for that action, not an STS emulation, and everything else under STS answers 501.
-
-[Standing up KubeMicroVM](kubemicrovm.md) is the full walkthrough, from an empty machine to a reconciling operator.
-
-## What it is not
-
-Not a CloudFormation emulator. If you deploy MicroVMs through CFN or CDK rather than through the operator, that path is served by a [floci](https://github.com/floci-io/floci) module, since CFN emulation can only live where the CFN engine lives. The two cover different deployment paths and share one conformance suite; see [floci](floci.md).
-
-Not the operator. Replica pools, classes, and token sidecars are KubeMicroVM constructs rather than service API, so m80 models what the operator calls, not what it does.
-
-Not a way to run your code. It is the limit worth repeating: nothing fetches your artifact and nothing runs it.
+[Standing up KubeMicroVM](kubemicrovm.md) points the operator at m80.
