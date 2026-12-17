@@ -7,30 +7,6 @@
   ],
   "issues": [
     {
-      "issue": 112,
-      "title": "images: stop dropping create/update inputs",
-      "findings": [
-        "ADDED shape Lambda Microvms/CreateMicrovmImageRequest member kmsKeyIdentifier: KmsKeyIdentifier",
-        "ADDED shape Lambda Microvms/CreateMicrovmImageResponse member kmsKeyIdentifier: KmsKeyIdentifier",
-        "ADDED shape Lambda Microvms/EnvironmentVariableValue sensitive: true",
-        "ADDED shape Lambda Microvms/GetMicrovmImageVersionOutput member kmsKeyIdentifier: KmsKeyIdentifier",
-        "ADDED shape Lambda Microvms/MicrovmImageVersionSummary member kmsKeyIdentifier: KmsKeyIdentifier",
-        "ADDED shape Lambda Microvms/UpdateMicrovmImageRequest member kmsKeyIdentifier: KmsKeyIdentifier",
-        "ADDED shape Lambda Microvms/UpdateMicrovmImageResponse member kmsKeyIdentifier: KmsKeyIdentifier",
-        "ADDED shape Lambda Microvms/UpdateMicrovmImageVersionResponse member kmsKeyIdentifier: KmsKeyIdentifier",
-        "CHANGED shape Lambda Microvms/EnvironmentVariableMap max: 50 -> 100"
-      ]
-    },
-    {
-      "issue": 115,
-      "title": "images: x86 rules, INTEL chipset, base image v3+, one architecture per version",
-      "findings": [
-        "ADDED shape Lambda Microvms/Chipset enum INTEL",
-        "ADDED shape Lambda Microvms/ManagedMicrovmImageVersion member status: ManagedMicrovmImageVersionStatus",
-        "ADDED shape Lambda Microvms/ManagedMicrovmImageVersion member supportedCpuConfigurations: CpuConfigurationList"
-      ]
-    },
-    {
       "issue": 119,
       "title": "scope: declare the low-impact drift out of scope",
       "findings": [

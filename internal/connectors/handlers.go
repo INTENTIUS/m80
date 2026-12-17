@@ -275,6 +275,18 @@ func (h *handlers) create(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
+	if err == ErrConnectorLimit {
+		// UNRECORDED: connector-count-limit — follow-the-model
+		// The model's error for a create over the account's connector
+		// limit is NetworkConnectorLimitExceededException, a 400 with Type
+		// and message, rather than the 402 quota error. Never recorded; the
+		// message is m80's.
+		api.WriteError(w, http.StatusBadRequest, "NetworkConnectorLimitExceededException", map[string]any{
+			"Type":    "User",
+			"message": "The maximum number of network connectors has been reached for this account.",
+		})
+		return
+	}
 	api.WriteJSON(w, http.StatusAccepted, base(h.svc.Snapshot(conn)))
 }
 

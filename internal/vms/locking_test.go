@@ -106,7 +106,7 @@ func TestRealClockStressAcrossImagesAndVMs(t *testing.T) {
 		}()
 	}
 	loop(func() {
-		is.RunOn("r", "img", "", func(a, v string, m int) {
+		is.RunOn("r", "img", "", func(a, v string, m int, _ string) {
 			_, _ = vs.RunWithin("r", Spec{
 				ImageArn: a, ImageVersion: v, MemoryMiB: m,
 				IdlePolicy:             &IdlePolicy{MaxIdleDurationSeconds: &idle, SuspendedDurationSeconds: &suspended},

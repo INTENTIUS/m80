@@ -11,39 +11,39 @@ package images
 // are optional and the service always sends.
 func detail(img *Image) map[string]any {
 	body := map[string]any{
-		"additionalOsCapabilities": nil,
 		"baseImageArn":             img.BaseImageArn,
-		"baseImageVersion":         "1.0",
 		"buildPhaseOverrides":      nil,
 		"buildRoleArn":             img.BuildRoleArn,
 		"codeArtifact":             map[string]any{"uri": img.CodeURI},
 		"cpuConfigurations":        cpuConfigurations(img.CPUArchitectures),
 		"createdAt":                epoch(img.CreatedAt),
 		"description":              strOrNil(img.Description),
-		"egressNetworkConnectors":  []any{managedConnectorARN(img.Region, "INTERNET_EGRESS")},
-		"environmentVariables":     nil,
-		"hooks":                    nil,
 		"id":                       img.ID,
 		"imageArn":                 imageARN(img.Region, img.Name),
 		"imageVersion":             img.LatestVersion,
 		"latestActiveImageVersion": strOrNil(img.LatestActive),
 		"latestFailedImageVersion": strOrNil(img.LatestFailed),
-		"logging":                  nil,
 		"name":                     img.Name,
 		"resources":                []any{map[string]any{"minimumMemoryInMiB": img.MemoryMiB}},
 		"roleConfiguration":        nil,
 		"state":                    img.State,
 		"updatedAt":                epoch(img.UpdatedAt),
 	}
+	img.Settings.render(body, img.Region)
 	return body
 }
 
-// createDetail is detail plus a null tags member. Update omits tags entirely
+// createDetail is detail plus a tags member. Update omits tags entirely
 // while Create sends it as null — a difference with no reason behind it that
 // anyone can see, and exactly the kind of thing only a recording catches.
+// A create that set tags reads them back, as the model's response carries
+// them.
 func createDetail(img *Image) map[string]any {
 	body := detail(img)
 	body["tags"] = nil
+	if len(img.Tags) > 0 {
+		body["tags"] = img.Tags
+	}
 	return body
 }
 
@@ -79,29 +79,25 @@ func listItem(img *Image) map[string]any {
 // versionDetail is returned by version get, list, and the status PATCH alike.
 // It carries versionStateTimeBucket, which no model mentions.
 func versionDetail(img *Image, v *Version) map[string]any {
-	return map[string]any{
-		"additionalOsCapabilities": nil,
-		"baseImageArn":             v.BaseImageArn,
-		"baseImageVersion":         v.BaseVersion,
-		"buildRoleArn":             v.BuildRoleArn,
-		"codeArtifact":             map[string]any{"uri": v.CodeURI},
-		"cpuConfigurations":        cpuConfigurations(v.CPUArchitectures),
-		"createdAt":                epoch(v.CreatedAt),
-		"description":              strOrNil(v.Description),
-		"egressNetworkConnectors":  []any{managedConnectorARN(img.Region, "INTERNET_EGRESS")},
-		"environmentVariables":     nil,
-		"hooks":                    nil,
-		"imageArn":                 imageARN(img.Region, img.Name),
-		"imageVersion":             v.Version,
-		"logging":                  nil,
-		"resources":                []any{map[string]any{"minimumMemoryInMiB": v.MemoryMiB}},
-		"state":                    v.State,
-		"stateReason":              nil,
-		"status":                   v.Status,
-		"tags":                     nil,
-		"updatedAt":                epoch(v.UpdatedAt),
-		"versionStateTimeBucket":   stateTimeBucket(v.State, v.UpdatedAt),
+	body := map[string]any{
+		"baseImageArn":           v.BaseImageArn,
+		"buildRoleArn":           v.BuildRoleArn,
+		"codeArtifact":           map[string]any{"uri": v.CodeURI},
+		"cpuConfigurations":      cpuConfigurations(v.CPUArchitectures),
+		"createdAt":              epoch(v.CreatedAt),
+		"description":            strOrNil(v.Description),
+		"imageArn":               imageARN(img.Region, img.Name),
+		"imageVersion":           v.Version,
+		"resources":              []any{map[string]any{"minimumMemoryInMiB": v.MemoryMiB}},
+		"state":                  v.State,
+		"stateReason":            nil,
+		"status":                 v.Status,
+		"tags":                   nil,
+		"updatedAt":              epoch(v.UpdatedAt),
+		"versionStateTimeBucket": stateTimeBucket(v.State, v.UpdatedAt),
 	}
+	v.Settings.render(body, img.Region)
+	return body
 }
 
 // buildListItem omits snapshotBuild; only the single-build Get carries it.

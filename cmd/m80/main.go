@@ -59,6 +59,15 @@ func main() {
 	// throttling was never observed live and is off unless asked for.
 	maxMemory := flag.Int("max-account-memory-mib", limits.DefaultAccountMemoryMiB,
 		"account allocated-memory ceiling across running VMs; 0 for uncapped")
+	// AWS's quotas beyond the recorded ceiling, each off unless set: the
+	// two per-architecture memory pools and the count quotas.
+	maxArm := flag.Int("max-arm64-memory-mib", 0, "ARM_64 allocated-memory pool across running VMs; 0 for uncapped")
+	maxX86 := flag.Int("max-x86-64-memory-mib", 0, "X86_64 allocated-memory pool across running VMs; 0 for uncapped")
+	maxImages := flag.Int("max-images", 0, "cap on MicroVM images per Region; 0 for uncapped")
+	maxVersions := flag.Int("max-image-versions", 0, "cap on versions per MicroVM image; 0 for uncapped")
+	maxBuilds := flag.Int("max-concurrent-image-builds", 0,
+		"cap on in-flight image builds, answered 402 ServiceQuotaExceededException; 0 for uncapped")
+	maxConnectors := flag.Int("max-network-connectors", 0, "cap on network connectors per Region; 0 for uncapped")
 	maxVMs := flag.Int("max-microvms", 0, "cap on non-terminal VMs; 0 for uncapped")
 	maxSnapshots := flag.Int("max-concurrent-snapshot-creates", 0,
 		"cap on in-flight image builds; 0 for uncapped")
@@ -115,12 +124,19 @@ func main() {
 		MaxAccountMemoryMiB:          *maxMemory,
 		MaxConcurrentSnapshotCreates: *maxSnapshots,
 		MaxMicrovms:                  *maxVMs,
+		MaxArm64MemoryMiB:            *maxArm,
+		MaxX8664MemoryMiB:            *maxX86,
+		MaxImages:                    *maxImages,
+		MaxImageVersions:             *maxVersions,
+		MaxConcurrentBuilds:          *maxBuilds,
+		MaxNetworkConnectors:         *maxConnectors,
 	})
 	faultSet := faults.New()
 	srv.Gate = faults.Chain(faultSet.Gate, limitSvc.Gate)
 
 	imageSvc := images.NewService(clk, st, *buildDelay)
 	imageSvc.SnapshotQuota = limitSvc
+	imageSvc.Quotas = limitSvc
 	vmSvc := vms.NewService(clk, st, *buildDelay)
 	// Each side asks the other one question: images refuses to delete while a
 	// VM runs, and vms refuses to run an image with nothing built.
@@ -139,6 +155,7 @@ func main() {
 	}
 	connectorSvc := connectors.NewService(clk, st, *buildDelay)
 	connectors.Log = log
+	connectorSvc.Quota = limitSvc
 	connectors.Register(srv, connectorSvc)
 	// A run names connectors that must exist, and a connector can say which
 	// VMs still use it.

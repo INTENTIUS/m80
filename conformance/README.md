@@ -121,7 +121,7 @@ A target that does not serve VM endpoints at all can skip the scenario with `-ta
 
 ## Rejected fixtures
 
-A fixture renamed to `<step>.json.rejected-<reason>` is a recording the suite refuses to treat as truth, because it captured the recording *account* or *image* rather than the service. They are kept rather than deleted: each one is evidence, and each cost a live session.
+A fixture renamed to `<step>.json.rejected-<reason>` is a recording the suite refuses to treat as truth, because it captured the recording *account*, *image* or *day* rather than the service. They are kept rather than deleted: each one is evidence, and each cost a live session.
 
 `rejected-502` — the probe used the pre-recording guess `mv-…` for a VM id. Real ids are `microvm-<uuid>`, and the API gateway answered the malformed path with an nginx `502` HTML page. Re-recorded clean once the case used a well-formed id.
 
@@ -129,4 +129,6 @@ A fixture renamed to `<step>.json.rejected-<reason>` is a recording the suite re
 
 `rejected-image-owned-body` — a successful call to a VM's endpoint returns whatever the image serves. The recording captured the `code.zip` app's `{"path":"/","status":"ok","ts":…}`, which says nothing about the service and everything about what happened to be in the bucket. Those steps assert status only, and any target may serve any body — m80 serves its own stub, or whatever `-vm-stub-body` points at.
 
-A fourth category turned out not to exist. Three not-found probes recorded `403 AccessDeniedException` with bodies naming the caller and a capital-M `Message`, and were briefly set aside as an artifact of the recording account's permissions. That diagnosis was wrong: the account holds `AdministratorAccess`, and the real cause was `missingImageArn` carrying the `123456789012` placeholder, which makes the probe *cross-account*. Cross-account access needs a resource-based policy no matter how much admin the caller holds, so the 403 was correct AWS behavior for the ARN actually sent — just not the behavior the case meant to test. `account` is a built-in param now, the same as `region`, and all three re-recorded as the `404 ResourceNotFoundException` their `expect` blocks always claimed.
+`rejected-catalog-history` — the managed base image catalog gains versions over time, so a recorded version list is a photograph of the catalog on the day it was taken. The 2026-07-30 recording lists versions 1 and 0, before version 3 and `supportedCpuConfigurations` existed. That step uses `itemShape` instead.
+
+A fifth category turned out not to exist. Three not-found probes recorded `403 AccessDeniedException` with bodies naming the caller and a capital-M `Message`, and were briefly set aside as an artifact of the recording account's permissions. That diagnosis was wrong: the account holds `AdministratorAccess`, and the real cause was `missingImageArn` carrying the `123456789012` placeholder, which makes the probe *cross-account*. Cross-account access needs a resource-based policy no matter how much admin the caller holds, so the 403 was correct AWS behavior for the ARN actually sent — just not the behavior the case meant to test. `account` is a built-in param now, the same as `region`, and all three re-recorded as the `404 ResourceNotFoundException` their `expect` blocks always claimed.
