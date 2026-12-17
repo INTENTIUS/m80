@@ -40,7 +40,7 @@ func idlePolicy(maxIdle, suspended int) *IdlePolicy {
 // direction while its own transitions fire underneath.
 func TestConcurrentCallersAgainstRealTransitions(t *testing.T) {
 	svc, _ := realService()
-	vm := svc.Run("us-east-1", "arn:image", "1.0", 2048, idlePolicy(0, 0))
+	vm := svc.Run("us-east-1", Spec{ImageArn: "arn:image", ImageVersion: "1.0", MemoryMiB: 2048, IdlePolicy: idlePolicy(0, 0)})
 
 	stop := make(chan struct{})
 	var wg sync.WaitGroup
@@ -111,7 +111,7 @@ func TestConcurrentRunsAgainstRealTransitions(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			vm := svc.Run("us-east-1", "arn:image", "1.0", 2048, idlePolicy(0, 0))
+			vm := svc.Run("us-east-1", Spec{ImageArn: "arn:image", ImageVersion: "1.0", MemoryMiB: 2048, IdlePolicy: idlePolicy(0, 0)})
 			svc.Touch(vm)
 			svc.Suspend(vm)
 			svc.Snapshot(vm)
@@ -134,7 +134,7 @@ func TestConcurrentRunsAgainstRealTransitions(t *testing.T) {
 // state with no lock held. A copy costs nothing at this size.
 func TestTagsAreNotHandedOutLive(t *testing.T) {
 	svc, _ := realService()
-	vm := svc.Run("us-east-1", "arn:image", "1.0", 2048, nil)
+	vm := svc.Run("us-east-1", Spec{ImageArn: "arn:image", ImageVersion: "1.0", MemoryMiB: 2048, IdlePolicy: nil})
 	arn := "arn:aws:lambda:us-east-1:000000000000:microvm:" + vm.ID
 
 	svc.SetTags("us-east-1", arn, map[string]string{"owner": "platform"})

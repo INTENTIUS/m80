@@ -34,8 +34,9 @@ const (
 	StateTerminated  = "TERMINATED"
 )
 
-// MaximumDurationSeconds is the eight-hour session cap every VM reports, and
-// the deadline the service enforces against it whatever state the VM is in.
+// MaximumDurationSeconds is the eight-hour session cap a VM reports when its
+// run named none, and the most maximumDurationInSeconds may ask for. The
+// service enforces the cap whatever state the VM is in.
 const MaximumDurationSeconds = 28800
 
 // MaximumDuration is MaximumDurationSeconds as a duration.
@@ -79,6 +80,22 @@ type VM struct {
 	// so the account ceiling can be totalled without asking images again.
 	MemoryMiB int
 
+	// Fixed at Run from the request and never changed after, so reading them
+	// off a snapshot is safe. ExecutionRoleArn, KmsKeyIdentifier, the
+	// connector lists and MaximumDurationSeconds reach the wire; the rest are
+	// kept because the request carried them and nothing on the wire shows
+	// them.
+	MaximumDurationSeconds int
+	ExecutionRoleArn       *string
+	KmsKeyIdentifier       *string
+	RunHookPayload         *string
+	Logging                []byte
+	Ingress, Egress        []string
+	// ConnectorIDs are the caller's own connectors the VM uses, resolved to
+	// ids, so connectors can ask whether one is still in use.
+	ConnectorIDs []string
+	ClientToken  string
+
 	// Tags is set through the tags API. No recorded VM response carries a
 	// tags member, so it never reaches the wire.
 	Tags map[string]string
@@ -104,6 +121,14 @@ type Service struct {
 	clock clock.Clock
 	store *store.Store
 
+	// Connectors, when set, is asked whether a connector a run names exists.
+	// Set once at startup, before any request.
+	Connectors ConnectorResolver
+
+	// tokens maps a region and clientToken to the VM that token made, under
+	// mu, so a retried RunMicrovm answers with the same VM.
+	tokens map[string]*VM
+
 	// Transition is one hop of a VM state machine: PENDING to RUNNING,
 	// SUSPENDING to SUSPENDED, TERMINATING to TERMINATED.
 	Transition time.Duration
@@ -115,7 +140,7 @@ type Service struct {
 }
 
 func NewService(c clock.Clock, s *store.Store, transition time.Duration) *Service {
-	return &Service{clock: c, store: s, Transition: transition}
+	return &Service{clock: c, store: s, Transition: transition, tokens: map[string]*VM{}}
 }
 
 func (s *Service) collection(region string) *store.Collection[*VM] {
@@ -164,24 +189,79 @@ func (s *Service) Snapshots(region string) []VM {
 	return out
 }
 
-// Run creates a VM in PENDING and schedules it into RUNNING. The eight-hour
-// session cap is armed here and never re-armed: it bounds total life from
-// launch, regardless of how the VM spends it.
-func (s *Service) Run(region, imageArn, imageVersion string, memoryMiB int, idle *IdlePolicy) *VM {
+// Spec is what a RunMicrovm request fixes about a VM for its whole life.
+type Spec struct {
+	ImageArn     string
+	ImageVersion string
+	MemoryMiB    int
+	IdlePolicy   *IdlePolicy
+	// MaximumDurationSeconds is the session cap; zero means the eight-hour
+	// default.
+	MaximumDurationSeconds int
+	ExecutionRoleArn       *string
+	KmsKeyIdentifier       *string
+	RunHookPayload         *string
+	Logging                []byte
+	Ingress, Egress        []string
+	ConnectorIDs           []string
+	ClientToken            string
+}
+
+func tokenKey(region, token string) string { return region + "\x00" + token }
+
+// ByClientToken finds the VM an earlier run with this clientToken made.
+func (s *Service) ByClientToken(region, token string) (*VM, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	vm, ok := s.tokens[tokenKey(region, token)]
+	return vm, ok
+}
+
+// Run creates a VM in PENDING and schedules it into RUNNING. The session cap
+// is armed here and never re-armed: it bounds total life from launch,
+// regardless of how the VM spends it.
+//
+// A spec carrying a clientToken already used in this region returns the VM
+// that token made instead. The check and the claim are one step under the
+// lock, so two concurrent retries cannot both launch.
+func (s *Service) Run(region string, spec Spec) *VM {
 	id := "microvm-" + newUUID()
 	now := s.clock.Now()
+	duration := spec.MaximumDurationSeconds
+	if duration == 0 {
+		duration = MaximumDurationSeconds
+	}
 	vm := &VM{
-		ID:           id,
-		Region:       region,
-		ImageArn:     imageArn,
-		ImageVersion: imageVersion,
-		State:        StatePending,
-		MemoryMiB:    memoryMiB,
-		StartedAt:    now,
-		LastActivity: now,
-		IdlePolicy:   idle,
+		ID:                     id,
+		Region:                 region,
+		ImageArn:               spec.ImageArn,
+		ImageVersion:           spec.ImageVersion,
+		State:                  StatePending,
+		MemoryMiB:              spec.MemoryMiB,
+		StartedAt:              now,
+		LastActivity:           now,
+		IdlePolicy:             spec.IdlePolicy,
+		MaximumDurationSeconds: duration,
+		ExecutionRoleArn:       spec.ExecutionRoleArn,
+		KmsKeyIdentifier:       spec.KmsKeyIdentifier,
+		RunHookPayload:         spec.RunHookPayload,
+		Logging:                spec.Logging,
+		Ingress:                spec.Ingress,
+		Egress:                 spec.Egress,
+		ConnectorIDs:           spec.ConnectorIDs,
+		ClientToken:            spec.ClientToken,
 		// The endpoint hostname is a bare UUID, not the microvm- prefixed id.
 		Endpoint: newUUID() + ".lambda-microvm." + region + ".on.aws",
+	}
+	if spec.ClientToken != "" {
+		s.mu.Lock()
+		key := tokenKey(region, spec.ClientToken)
+		if earlier, ok := s.tokens[key]; ok {
+			s.mu.Unlock()
+			return earlier
+		}
+		s.tokens[key] = vm
+		s.mu.Unlock()
 	}
 	// Read the sequence before publishing. After Put the VM is reachable from
 	// List and Get, so another goroutine may be inside Suspend or Terminate
@@ -471,15 +551,36 @@ func (s *Service) armSuspendCapLocked(vm *VM) {
 	})
 }
 
-// armSessionCap bounds total session life at eight hours. It carries no
-// stateSeq guard: unlike the other two it is not scoped to a state, and a VM
-// that suspended and resumed six times still dies at the same wall time.
+// armSessionCap bounds total session life at the VM's maximum duration,
+// eight hours unless the run asked for less. It carries no stateSeq guard:
+// unlike the other two it is not scoped to a state, and a VM that suspended
+// and resumed six times still dies at the same wall time.
 func (s *Service) armSessionCap(vm *VM) {
-	s.clock.After(MaximumDuration, func() {
+	s.clock.After(time.Duration(vm.MaximumDurationSeconds)*time.Second, func() {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		s.terminateLocked(vm)
 	})
+}
+
+// UsesConnector reports whether a VM that has not finished terminating was
+// run with this connector of the caller's. A terminating VM still counts, as
+// a terminating VM still counts against an image delete.
+func (s *Service) UsesConnector(region, connectorID string) bool {
+	vms := s.List(region)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, vm := range vms {
+		if vm.Terminal() {
+			continue
+		}
+		for _, id := range vm.ConnectorIDs {
+			if id == connectorID {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func sortStrings(s []string) {

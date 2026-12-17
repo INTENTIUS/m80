@@ -40,6 +40,7 @@ type harness struct {
 	srv *api.Server
 	svc *Service
 	clk *clock.Test
+	st  *store.Store
 }
 
 func newHarness(t *testing.T, images ImageResolver) *harness {
@@ -49,7 +50,7 @@ func newHarness(t *testing.T, images ImageResolver) *harness {
 	srv := api.NewServer(clk, st, "test")
 	svc := NewService(clk, st, hop)
 	Register(srv, svc, images, nil)
-	return &harness{srv: srv, svc: svc, clk: clk}
+	return &harness{srv: srv, svc: svc, clk: clk, st: st}
 }
 
 func (h *harness) do(method, path string, body any) (*httptest.ResponseRecorder, map[string]any) {
@@ -735,10 +736,10 @@ func TestTransitionsAndHandlersDoNotRace(t *testing.T) {
 	}
 
 	idle := 1
-	vm := svc.Run(region, imgArn, "1.0", 2048, &IdlePolicy{
+	vm := svc.Run(region, Spec{ImageArn: imgArn, ImageVersion: "1.0", MemoryMiB: 2048, IdlePolicy: &IdlePolicy{
 		AutoResumeEnabled:      false,
 		MaxIdleDurationSeconds: &idle,
-	})
+	}})
 
 	var wg sync.WaitGroup
 	deadline := time.Now().Add(150 * time.Millisecond)

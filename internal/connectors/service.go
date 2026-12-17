@@ -19,6 +19,10 @@ type Service struct {
 	// ACTIVE, DELETING to gone.
 	Transition time.Duration
 
+	// Users, when set, is asked whether a VM still uses a connector. Set once
+	// at startup, before any request.
+	Users Users
+
 	mu sync.Mutex
 	// failNext arms the injection lever, keyed by connector name so one
 	// failing connector does not poison a suite running several. Same shape
@@ -225,13 +229,34 @@ func (s *Service) Delete(conn *Connector) {
 	})
 }
 
-// InUse reports whether anything is running that references this connector.
-// Nothing does yet: VMs carry managed default connectors, which are
-// service-owned ARNs rather than entries in this collection, so no recorded
-// case has a user connector in use. The hook exists because the recorded
-// image rule — delete refuses while VMs run — is the shape this would take,
-// and #18's UAT is where it would first bite.
-func (s *Service) InUse(region, id string) bool { return false }
+// Users is what connectors needs from vms: whether a VM still uses one of
+// the caller's connectors.
+type Users interface {
+	UsesConnector(region, connectorID string) bool
+}
+
+// InUse reports whether a VM that has not finished terminating was run with
+// this connector. Managed connectors are service-owned ARNs rather than
+// entries in this collection, so only the caller's own ones are counted.
+func (s *Service) InUse(region, id string) bool {
+	return s.Users != nil && s.Users.UsesConnector(region, id)
+}
+
+// ResolveConnector implements the vms package's ConnectorResolver: the id of
+// the connector this identifier names, by id, name or ARN, as Get resolves.
+func (s *Service) ResolveConnector(region, identifier string) (string, bool) {
+	conn, ok := s.Get(region, identifier)
+	if !ok {
+		return "", false
+	}
+	return conn.ID, true
+}
+
+// ConnectorARN is the ARN the not-found message names: the identifier itself
+// when it is one, else the ARN the service builds around it. Recorded.
+func (s *Service) ConnectorARN(region, identifier string) string {
+	return notFoundARN(region, identifier)
+}
 
 func sameConfig(a, b VpcEgress) bool {
 	return a.NetworkProtocol == b.NetworkProtocol &&

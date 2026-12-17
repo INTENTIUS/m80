@@ -4,14 +4,12 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"strings"
 
 	"github.com/intentius/m80/internal/api"
-	"github.com/intentius/m80/internal/limits"
 )
 
 // ImageResolver is what vms needs from images: does this image exist, and
@@ -62,106 +60,6 @@ func decode(r *http.Request, into any) error {
 		return err
 	}
 	return json.Unmarshal(raw, into)
-}
-
-// validationError answers in the service's constraint-layer format: the
-// failures counted and joined with "; ". Clients log these verbatim, so the
-// wording is part of the contract.
-func validationError(w http.ResponseWriter, failures []string) {
-	noun := "validation errors"
-	if len(failures) == 1 {
-		noun = "validation error"
-	}
-	api.WriteError(w, http.StatusBadRequest, "ValidationException", map[string]any{
-		"message": fmt.Sprintf("%d %s detected: %s", len(failures), noun, strings.Join(failures, "; ")),
-	})
-}
-
-func nullFailure(path string) string {
-	return "Value null at '" + path + "' failed to satisfy constraint: Member must not be null"
-}
-
-func (h *handlers) run(w http.ResponseWriter, r *http.Request) {
-	region := api.RegionFromRequest(r)
-	var req struct {
-		ImageIdentifier *string `json:"imageIdentifier"`
-		IdlePolicy      *struct {
-			AutoResumeEnabled        *bool `json:"autoResumeEnabled"`
-			MaxIdleDurationSeconds   *int  `json:"maxIdleDurationSeconds"`
-			SuspendedDurationSeconds *int  `json:"suspendedDurationSeconds"`
-		} `json:"idlePolicy"`
-	}
-	if err := decode(r, &req); err != nil {
-		api.WriteError(w, http.StatusBadRequest, "ValidationException",
-			map[string]any{"message": "Invalid request body"})
-		return
-	}
-	// The constraint layer reports every failure at once, counted, in the
-	// standard "N validation errors detected" wording.
-	var failures []string
-	if req.ImageIdentifier == nil {
-		failures = append(failures, nullFailure("imageIdentifier"))
-	}
-	if p := req.IdlePolicy; p != nil {
-		// UNRECORDED: idle-policy-required — follow-the-model
-		// idlePolicy is optional, and when present the model's IdlePolicy
-		// marks all three members required. A missing autoResumeEnabled was
-		// recorded on its own; the live service answered the two missing
-		// durations together, in this order, in the wording below. Where
-		// autoResumeEnabled falls among them was never seen, so it follows
-		// the model's required list, which also puts it last.
-		if p.MaxIdleDurationSeconds == nil {
-			failures = append(failures, nullFailure("idlePolicy.maxIdleDurationSeconds"))
-		}
-		if p.SuspendedDurationSeconds == nil {
-			failures = append(failures, nullFailure("idlePolicy.suspendedDurationSeconds"))
-		}
-		if p.AutoResumeEnabled == nil {
-			failures = append(failures, nullFailure("idlePolicy.autoResumeEnabled"))
-		}
-	}
-	if len(failures) > 0 {
-		validationError(w, failures)
-		return
-	}
-
-	var idle *IdlePolicy
-	if req.IdlePolicy != nil {
-		idle = &IdlePolicy{
-			AutoResumeEnabled:        *req.IdlePolicy.AutoResumeEnabled,
-			MaxIdleDurationSeconds:   req.IdlePolicy.MaxIdleDurationSeconds,
-			SuspendedDurationSeconds: req.IdlePolicy.SuspendedDurationSeconds,
-		}
-	}
-
-	arn, version, ok := h.images.ResolveRunnable(region, *req.ImageIdentifier)
-	if !ok {
-		// Recorded: RunMicrovm reports the missing *version*, not the missing
-		// image, even when the image itself does not exist. It reads as the
-		// service resolving an image to a runnable version and failing at the
-		// second step regardless of which one was really absent.
-		api.WriteError(w, http.StatusNotFound, "ResourceNotFoundException", map[string]any{
-			"message":      "No active version found for MicroVM image " + *req.ImageIdentifier,
-			"resourceId":   nil,
-			"resourceType": nil,
-		})
-		return
-	}
-
-	// The account ceiling, checked after the image resolves so a run against
-	// a missing image still reports the missing image.
-	if h.quota != nil {
-		want := h.images.MemoryMiB(region, *req.ImageIdentifier)
-		allocated, live := h.svc.Allocated(region)
-		if !h.quota.AllowMemory(allocated, want) || !h.quota.AllowMicrovm(live) {
-			limits.ExplainQuota(Log, allocated, want, h.quota.CeilingMiB())
-			limits.WriteQuotaExceeded(w, "")
-			return
-		}
-	}
-
-	vm := h.svc.Run(region, arn, version, h.images.MemoryMiB(region, *req.ImageIdentifier), idle)
-	api.WriteJSON(w, http.StatusOK, detail(h.svc.Snapshot(vm)))
 }
 
 func (h *handlers) lookup(w http.ResponseWriter, r *http.Request) (*VM, bool) {
@@ -266,14 +164,14 @@ func (h *handlers) terminate(w http.ResponseWriter, r *http.Request) {
 // response would be an invented member on the wire.
 func detail(vm VM) map[string]any {
 	body := map[string]any{
-		"egressNetworkConnectors":  []any{managedConnector(vm.Region, "INTERNET_EGRESS")},
+		"egressNetworkConnectors":  connectorsOr(vm.Egress, managedConnector(vm.Region, "INTERNET_EGRESS")),
 		"endpoint":                 vm.Endpoint,
-		"executionRoleArn":         nil,
+		"executionRoleArn":         strOrNil(vm.ExecutionRoleArn),
 		"idlePolicy":               idleOrNil(vm.IdlePolicy),
 		"imageArn":                 vm.ImageArn,
 		"imageVersion":             vm.ImageVersion,
-		"ingressNetworkConnectors": []any{managedConnector(vm.Region, "HTTP_INGRESS")},
-		"maximumDurationInSeconds": MaximumDurationSeconds,
+		"ingressNetworkConnectors": connectorsOr(vm.Ingress, managedConnector(vm.Region, "HTTP_INGRESS")),
+		"maximumDurationInSeconds": vm.MaximumDurationSeconds,
 		"microvmId":                vm.ID,
 		"startedAt":                epoch(vm.StartedAt),
 		"state":                    vm.State,
@@ -284,7 +182,32 @@ func detail(vm VM) map[string]any {
 	if vm.TerminatedAt != nil {
 		body["terminatedAt"] = epoch(*vm.TerminatedAt)
 	}
+	// No recorded response carries kmsKeyIdentifier, and none of those runs
+	// sent one, so it appears only on a VM that was given one.
+	if vm.KmsKeyIdentifier != nil {
+		body["kmsKeyIdentifier"] = *vm.KmsKeyIdentifier
+	}
 	return body
+}
+
+// connectorsOr is the connectors a VM was run with, or the managed default
+// every recorded VM run without any reports.
+//
+// UNRECORDED: run-request-echo — follow-the-model
+// Connectors, executionRoleArn, kmsKeyIdentifier and maximumDurationInSeconds
+// come back as the request sent them: the response members are the model's
+// record of what the VM was run with. Whether the service adds its managed
+// default beside connectors the caller named was never recorded, so it does
+// not; the default appears only when the caller named none.
+func connectorsOr(given []string, managed string) []any {
+	if len(given) == 0 {
+		return []any{managed}
+	}
+	out := make([]any, len(given))
+	for i, c := range given {
+		out[i] = c
+	}
+	return out
 }
 
 // listItem is a summary: five members, not the full detail.

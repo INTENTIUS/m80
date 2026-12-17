@@ -116,7 +116,12 @@ func main() {
 		stub = raw
 	}
 	connectorSvc := connectors.NewService(clk, st, *buildDelay)
+	connectors.Log = log
 	connectors.Register(srv, connectorSvc)
+	// A run names connectors that must exist, and a connector can say which
+	// VMs still use it.
+	vmSvc.Connectors = connectorSvc
+	connectorSvc.Users = vmSvc
 	tags.Register(srv, imageSvc, vmSvc, connectorSvc)
 	if *enableInjection {
 		inject.Register(srv, &inject.Service{Images: imageSvc, Connectors: connectorSvc})
