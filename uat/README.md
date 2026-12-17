@@ -12,10 +12,10 @@ just uat-down
 
 The guide, with the pass matrix, is [docs/kubemicrovm.md](../docs/kubemicrovm.md).
 
-| File | What it is |
+| File | Role |
 |---|---|
-| `up.sh` | Brings up the cluster and the stack; re-running recreates the cluster |
-| `drills.sh` | Failure drills: arms m80's injection and a lowered memory ceiling, and asserts the operator surfaces each failure. `just uat-drills`; needs `M80_INJECTION=1 ./uat/up.sh` |
+| `up.sh` | Brings up the cluster and the stack, and re-running it recreates the cluster |
+| `drills.sh` | Failure drills: arms m80's injection and a lowered memory ceiling, and asserts the operator surfaces each failure. `just uat-drills` needs `M80_INJECTION=1 ./uat/up.sh` |
 | `run.sh` | Builds the runner image and runs the suite in it |
 | `Dockerfile` | The runner: Robot Framework, `kubectl`, the `microvm` CLI, the AWS CLI. The CLI is `uat/microvm-linux-<arch>` if present, otherwise downloaded from the release `MICROVM_CLI_VERSION` names (default: the latest) |
 | `matrix.py` | Turns a Robot `output.xml` into the pass matrix table |
@@ -31,6 +31,6 @@ KubeMicroVM's release gate shallow-clones m80's `main` and runs these scripts wi
 - `up.sh` names the cluster `m80-uat`, the namespace `kube-microvm` and the deployment `m80`.
 - The oldest image they pin accepts every flag `up.sh` passes m80 by default. m80 exits on a flag it does not know, so a newer flag is passed only when a variable that is off by default asks for it.
 - `run.sh` passes extra arguments through to Robot Framework.
-- `Dockerfile` builds with a `microvm-linux-<arch>` binary placed in `uat/` and uses it instead of the download. Their patch script copies the binary in and looks for the old `RUN curl` line to rewrite; finding none, it warns and leaves the Dockerfile alone. It treats a Dockerfile containing `COPY microvm-linux-` as already patched and then skips copying the binary, so the Dockerfile must not contain that text.
+- `Dockerfile` builds with a `microvm-linux-<arch>` binary placed in `uat/` and uses it instead of the download. Their patch script copies the binary in and looks for the old `RUN curl` line to rewrite. If it finds none, it warns and leaves the Dockerfile alone. It treats a Dockerfile containing `COPY microvm-linux-` as already patched and then skips copying the binary, so the Dockerfile must not contain that text.
 
 `./uat/test_interface.sh` checks each of these in seconds, running the scripts against stubbed tools and the default flags through the v0.4.1 image. `just check` runs it.

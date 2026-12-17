@@ -9,7 +9,7 @@ AWS publishes the API as service models in `aws/api-models-aws`. botocore carrie
 | botocore `lambda-microvms/2025-09-09` and `lambda-core/2026-04-30` | The operation inventory, `conformance/inventory.json`, is generated from them. `just model-watch` compares the two and fails on any difference that `conformance/accepted-drift.json` does not list |
 | AWS API reference docs | Semantics and the error taxonomy |
 
-Where both are silent, a [recording](conformance.md) of the live service decides. Where nothing was recorded, [the rule](unrecorded.md) does.
+When both are silent, a [recording](conformance.md) of the live service decides. If nothing was recorded, [the rule](unrecorded.md) does.
 
 ## Operations
 
@@ -43,7 +43,7 @@ The shell token operation backs `microvm exec`.
 
 | Fact | Detail |
 |------|--------|
-| Image identifiers are ARNs | Image paths take the full image ARN; a bare name gets `400 {"message":"Invalid ARN format: …"}`. Raw colons in the path are accepted |
+| Image identifiers are ARNs | Image paths take the full image ARN, and a bare name gets `400 {"message":"Invalid ARN format: …"}`. Raw colons in the path are accepted |
 | VM ids | `microvm-<uuid>`. VM routes take the id, not an ARN |
 | `allowedPorts` union | `allPorts` targets `Unit`, so send `{"allPorts": {}}`. A boolean gets `400 {"Message":"Expected null"}` |
 | Image delete is asynchronous | `200 {"imageIdentifier": …, "state": "DELETING"}`. The image stays listed until the delete completes, and a create reusing the name meanwhile gets `400 "already exists"` |
@@ -56,7 +56,7 @@ The shell token operation backs `microvm exec`.
 | `idlePolicy` members are all required | `idlePolicy` is optional, but when present it needs `autoResumeEnabled`, `maxIdleDurationSeconds` and `suspendedDurationSeconds`. One `N validation errors detected` message names each missing one |
 | Connector members the model marks optional are required | For `VPC_EGRESS`: `ClientToken` (`"ClientToken is a required field"`), `OperatorRole` (`"NetworkConnectorOperatorRole is required for VPC_EGRESS connector type"`), `NetworkProtocol` ("cannot be null or empty") and `AssociatedComputeResourceTypes`. chant's `MicrovmApp` sends all four |
 | The operator role is checked at create | Connector creation assumes the role and calls EC2 at once. Without the documented ENI grants: `400 "Encountered unauthorized operation while calling EC2 due to invalid ConnectorOperatorRole permissions"` |
-| Managed ingress connectors | `HTTP_INGRESS`, `SHELL_INGRESS` and `NO_INGRESS` are passed to `RunMicrovm` by ARN, `arn:aws:lambda:<region>:aws:network-connector:aws-network-connector:<NAME>`. The model has no list of them; the developer guide does, and `HTTP_INGRESS` and `SHELL_INGRESS` can be combined |
+| Managed ingress connectors | `HTTP_INGRESS`, `SHELL_INGRESS` and `NO_INGRESS` are passed to `RunMicrovm` by ARN, `arn:aws:lambda:<region>:aws:network-connector:aws-network-connector:<NAME>`. The model has no list of them, but the developer guide does, and `HTTP_INGRESS` and `SHELL_INGRESS` can be combined |
 | Defaults on running VMs | Managed `INTERNET_EGRESS` and `HTTP_INGRESS` connectors (the second also unmodelled), `maximumDurationInSeconds: 28800`, endpoint `<uuid>.lambda-microvm.<region>.on.aws`, and `stateReason: "Success."` once terminated |
 | A suspended VM issues auth tokens | `200` with a token, so a client can get one before waking the VM by calling it |
 | `ResourceNotFoundException` members | `resourceId` and `resourceType` are present and `null` on a missing VM |
@@ -80,7 +80,7 @@ The token comes in `X-aws-proxy-auth`, or for a WebSocket client in the subproto
 
 The developer guide adds two answers no recording holds yet. A port outside the token's `allowedPorts` gets `403 Token authentication failed`. A malformed port header or subprotocol gets `400 Bad Request`. The first recording sent no port header, so its `200` for an 8080-only token is the default port at work, not an unchecked grant.
 
-Error bodies are plain text without a JSON envelope. A successful body is the image's own, so those fixtures are kept as `.image-owned-body` and checked by status only. The port rules, a `PENDING` VM and a shell token at the HTTP endpoint are unrecorded; see [when m80 has not seen it](unrecorded.md).
+Error bodies are plain text without a JSON envelope. A successful body is the image's own, so those fixtures are kept as `.image-owned-body` and checked by status only. The port rules, a `PENDING` VM and a shell token at the HTTP endpoint are unrecorded, as [when m80 has not seen it](unrecorded.md).
 
 ## Errors, throttles and quotas
 
@@ -90,14 +90,14 @@ The model names the error types (`AccessDeniedException`, `ConflictException`, `
 |---|---|
 | Mutating a terminated VM | `400 ValidationException`, not either modelled conflict type |
 | Exceeding the account's memory | `402 ServiceQuotaExceededException`, `"The base maximum allocated memory limit has been reached for this account."` Six concurrent `RunMicrovm` calls at the 2048 MiB default tier ran two and rejected four, a ceiling near 4096 MiB |
-| Quota error detail | `quotaCode`, `serviceCode`, `resourceId` and `resourceType` are all `null`; only the message says which quota |
+| Quota error detail | `quotaCode`, `serviceCode`, `resourceId` and `resourceType` are all `null`. Only the message says which quota |
 | Throttling | Never observed, because the memory ceiling fires first. None of the model's six `ThrottleReason` values appeared, `ConcurrentSnapshotCreateLimitExceeded` included |
 
 m80 enforces the memory ceiling at 4096 MiB by default (`-max-account-memory-mib`). Terminating a VM frees its memory. Throttling follows the model alone and is off unless `-throttle-requests-per-interval` is set. Its shape depends on the service:
 
 | Family | Error type | Reason member |
 |---|---|---|
-| Lambda Microvms (`/2025-09-09/`) | `ThrottlingException`, 429 | none; the model's `TooManyRequestsException` carries only `Type` and `message` |
+| Lambda Microvms (`/2025-09-09/`) | `ThrottlingException`, 429 | none. The model's `TooManyRequestsException` carries only `Type` and `message` |
 | Lambda Core (`/2026-04-04/`) and tags (`/2017-03-31/`) | `TooManyRequestsException`, 429 | `Reason`, a `ThrottleReason` |
 
 `CreateMicrovmImage` is in the MicroVM family, so `-max-concurrent-snapshot-creates` names `ConcurrentSnapshotCreateLimitExceeded` in the message.
@@ -112,7 +112,7 @@ An image's tags appear in its own responses. VMs and connectors accept tags, but
 
 Create and Delete return `Arn`, `Name`, `Id`, `Configuration`, `OperatorRole`, `State`, `Version` and `VersionArn`. Get adds `LastModified` with the state and update status members. Update adds `LastModified` and the update status, without `StateReason`. Only the list shape, `NetworkConnectorSummary`, carries `Type`. m80 omits a member the recording lacks rather than sending `null`. A connector never updated has no `LastUpdateStatus`, and `ListNetworkConnectors` has no `NextMarker`.
 
-A connector has versions. Create makes version 1, and each update that changes the configuration or operator role makes the next; an update that changes nothing returns the current version. An unqualified `Arn` means the latest version, and `…:network-connector:<id>:<n>` pins version `n`. `GetNetworkConnector` with a pinned ARN returns that version, with `VersionArn` and without `LatestVersion`. `ListNetworkConnectorVersions` takes an unqualified identifier and pages with `Marker` and `MaxItems`. `RunMicrovm` resolves a pinned ARN to its version, and answers 404 for a version that does not exist. A connector, or pinned version, that is not `ACTIVE` gets 409 `ConflictException`. `ElasticIpConfiguration` (`Type` `None` or `ServiceManaged`) is stored, returned by Get, and part of the version: changing it makes a new one. List lengths come from the model's own limits: sixteen security groups, sixteen subnets.
+A connector has versions. Create makes version 1, and each update that changes the configuration or operator role makes the next. An update that changes nothing returns the current version. An unqualified `Arn` means the latest version, and `…:network-connector:<id>:<n>` pins version `n`. `GetNetworkConnector` with a pinned ARN returns that version, with `VersionArn` and without `LatestVersion`. `ListNetworkConnectorVersions` takes an unqualified identifier and pages with `Marker` and `MaxItems`. `RunMicrovm` resolves a pinned ARN to its version, and answers 404 for a version that does not exist. A connector, or pinned version, that is not `ACTIVE` gets 409 `ConflictException`. `ElasticIpConfiguration` (`Type` `None` or `ServiceManaged`) is stored, returned by Get, and part of the version, so changing it makes a new one. List lengths come from the model's own limits: sixteen security groups, sixteen subnets.
 
 | Kind | Error type | Body | Shape |
 |---|---|---|---|

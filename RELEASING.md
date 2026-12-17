@@ -1,6 +1,6 @@
 # Releasing
 
-A release is one run of the [release workflow](.github/workflows/publish.yml), started by hand. [`chant release`](https://intentius.io/chant/cli/release/) generates the workflow from the `release` block in [`chant.config.json`](chant.config.json); regenerate it with the command in its first line rather than editing it.
+A release is one run of the [release workflow](.github/workflows/publish.yml), started by hand. [`chant release`](https://intentius.io/chant/cli/release/) generates the workflow from the `release` block in [`chant.config.json`](chant.config.json). Regenerate it with the command in its first line rather than editing it.
 
 ## Starting a release
 
@@ -27,7 +27,7 @@ If publish fails after the cut, re-run that job from the run's page within a day
 
 ## What a release carries
 
-A release carries the binary and the image. KubeMicroVM's release gate pins an m80 image, so an emulator change reaches it only after a release and a bump of their pin. The `uat/` harness reaches them on merge instead, since their gate runs it from `main`; [`uat/README.md`](uat/README.md) lists what they rely on.
+A release carries the binary and the image. KubeMicroVM's release gate pins an m80 image, so an emulator change reaches it only after a release and a bump of their pin. The `uat/` harness reaches them on merge instead, since their gate runs it from `main`. [`uat/README.md`](uat/README.md) lists what they rely on.
 
 ## Versioning
 

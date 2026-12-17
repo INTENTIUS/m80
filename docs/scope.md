@@ -12,17 +12,17 @@ The Lambda MicroVMs control plane, and the data-plane edges a client can observe
 | Network connectors | VPC egress connectors, with subnets and security groups as opaque strings |
 | Limits | Memory tiers, name patterns and lengths, connector bounds, token expiry and port grants, the account memory ceiling |
 | `sts:GetCallerIdentity` | Off unless `-serve-sts`. Every other STS action answers 501 |
-| Failure injection | Off unless `-enable-injection`; see [lifecycle](lifecycle.md#drift-levers) |
+| Failure injection | Off unless `-enable-injection`. See [lifecycle](lifecycle.md#drift-levers) |
 
 ## Refused
 
-| Not emulated | Why |
+| Not emulated | Reason |
 |--------------|-----|
-| Running guest code | m80 is a control plane; there is no VM behind the stub |
-| CloudFormation | Lives in floci with the CloudFormation engine; see [floci](floci.md) |
+| Running guest code | m80 is a control plane, so there is no VM behind the stub |
+| CloudFormation | Lives in floci with the CloudFormation engine. See [floci](floci.md) |
 | Replica pools, classes, sidecar injection | These are KubeMicroVM constructs, above the service API |
 | IAM evaluation | Roles and ARNs are accepted and echoed, never evaluated |
-| Service Quotas | The operator works without it; see below |
+| Service Quotas | The operator works without it, as described below |
 | STS beyond `GetCallerIdentity` | Anything needing `AssumeRole` wants a general AWS emulator |
 | Real S3 | The image source reference is recorded, not fetched |
 | Billing | Not wire behaviour |
@@ -31,12 +31,12 @@ The Lambda MicroVMs control plane, and the data-plane edges a client can observe
 
 The model watch lists these as accepted differences (`conformance/accepted-drift.json`, under #119), so they stay visible.
 
-| Not emulated | Why |
+| Not emulated | Reason |
 |--------------|-----|
-| Lambda Core's 16 runtime operations (`CreateRuntime` through `UpdateRuntimeVersion`, including the alias and version calls) | No MicroVM consumer calls them; m80's Lambda Core surface is the network connectors |
+| Lambda Core's 16 runtime operations (`CreateRuntime` through `UpdateRuntimeVersion`, including the alias and version calls) | No MicroVM consumer calls them, and m80's Lambda Core surface is the network connectors |
 | The `WebFunction` compute resource type | Belongs to the runtime operations above |
 | `AccessDeniedException`, `InternalServerException`, `ThrottlingException` and `ValidationException` on `ListTags`, `TagResource` and `UntagResource` | The model lists them. Nothing makes m80 raise the first two, and the tag calls' own validation answers as recorded. Throttles come from [`-throttle-operations`](using-it.md#flags) only on the MicroVM operations |
-| HTTP 429 from a VM's endpoint | The endpoint has no rate to exceed; the guide's 429 is a client back-off hint |
+| HTTP 429 from a VM's endpoint | The endpoint has no rate to exceed, and the guide's 429 is a client back-off hint |
 | Region checks | Any Region is accepted and keeps its own state |
 | Base image states `EXPIRING` and `EXPIRED` | In the docs, not the model |
 
@@ -63,7 +63,7 @@ KubeMicroVM uses four AWS SDK clients and no others:
 | `sts` | the startup connectivity gate | `-serve-sts` |
 | `servicequotas` | `QuotaDiscovery`, off by default | not emulated |
 
-It has no S3, IAM, EC2 or CloudFormation client. Role ARNs, S3 URIs and subnet ids are strings it passes to the MicroVMs API, so m80 accepts them as opaque. What AWS does with them happens inside AWS, out of any emulator's reach ([floci](floci.md#the-boundary-neither-emulator-crosses)).
+It has no S3, IAM, EC2 or CloudFormation client. Role ARNs, S3 URIs and subnet ids are strings it passes to the MicroVMs API, so m80 accepts them as opaque. AWS handles them internally, out of any emulator's reach ([floci](floci.md#the-boundary-neither-emulator-crosses)).
 
 ## Calls outside the MicroVMs API
 
@@ -80,4 +80,4 @@ Anything else belongs to a general AWS emulator, reached through `AWS_ENDPOINT_U
 
 ## Where the answers come from
 
-Wire shapes come from AWS's service models for Lambda Microvms and Lambda Core, as botocore publishes them, and behaviour from the AWS docs and recordings of the live service ([API surface](api-surface.md#sources-of-truth)). Where neither decides, m80 omits, reuses or refuses before it invents ([when m80 has not seen it](unrecorded.md)).
+Wire shapes come from AWS's service models for Lambda Microvms and Lambda Core, as botocore publishes them, and behaviour from the AWS docs and recordings of the live service ([API surface](api-surface.md#sources-of-truth)). When neither decides, m80 omits, reuses or refuses before it invents ([when m80 has not seen it](unrecorded.md)).
