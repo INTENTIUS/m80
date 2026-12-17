@@ -68,6 +68,8 @@ type createRequest struct {
 	} `json:"cpuConfigurations"`
 }
 
+// UNRECORDED: cpu-architecture-invalid — extrapolate
+//
 // architectures validates cpuConfigurations against the model's
 // CpuConfiguration (architecture required) and Architecture enum. It returns
 // the architectures, nil when the member was absent, and one failure per bad

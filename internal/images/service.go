@@ -332,6 +332,7 @@ func (s *Service) mintVersionLocked(img *Image, version string, spec Spec) *Vers
 	// recorded for ARM_64. A single build would look right until a client
 	// counted them.
 	//
+	// UNRECORDED: x86-build-chipset — reuse-recorded
 	// An X86_64 build has never been recorded. It takes the recorded ARM_64
 	// shape with only the architecture changed: the model's Chipset enum has
 	// GRAVITON and nothing else, and a chipset or generation m80 coined

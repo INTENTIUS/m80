@@ -26,7 +26,7 @@ In order. The first that applies, wins.
 
 ## Where it has come up
 
-Fifteen places. Each is marked in the source with `UNRECORDED: <id> — <disposition>` at the line that decides, and `internal/unrecorded_test.go` fails if this table and those markers disagree.
+Seventeen places. Each is marked in the source with `UNRECORDED: <id> — <disposition>` at the line that decides, and `internal/unrecorded_test.go` fails if this table and those markers disagree.
 
 | Id | Situation | Disposition | What m80 does |
 |----|-----------|-------------|----------------|
@@ -45,6 +45,8 @@ Fifteen places. Each is marked in the source with `UNRECORDED: <id> — <disposi
 | `run-request-echo` | What `RunMicrovm` and `GetMicrovm` report for members the run set | follow-the-model | `executionRoleArn`, `kmsKeyIdentifier`, `maximumDurationInSeconds` and both connector lists come back as sent, and `maximumDurationInSeconds` is the session cap. Named connectors replace the managed default rather than joining it; `kmsKeyIdentifier` appears only when sent |
 | `run-client-token` | `RunMicrovm` repeating a `clientToken` | follow-the-model | 200 with the VM the first call made, and no second VM. The model marks the member an idempotency token. A retry whose other members differ gets the same answer; what the service says to that was never seen |
 | `connector-delete-in-use` | Deleting a network connector a VM still uses | follow-the-model | Deleted, as any other: the model's `DeleteNetworkConnector` documentation says VMs using it lose VPC egress immediately, so the service does not refuse. m80 logs a warning |
+| `x86-build-chipset` | `chipset` and `chipsetGeneration` on an `X86_64` build | reuse-recorded | The recorded `ARM_64` pair with only `architecture` changed: `GRAVITON`, the only value in the model's `Chipset` enum, at generations `4` then `3`. A request naming several architectures gets a pair per architecture, in request order |
+| `cpu-architecture-invalid` | A `cpuConfigurations` entry whose `architecture` is missing or outside the model's enum | extrapolate | `400 ValidationException` in the recorded enum-violation form, at `cpuConfigurations.N.member.architecture` (1-indexed), counted with the request's other member failures. The service's own wording for a list member was never recorded |
 
 ## What to do with this list
 
