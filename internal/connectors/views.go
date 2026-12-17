@@ -81,6 +81,9 @@ func detailAt(c Connector, n int64) map[string]any {
 		out["VersionArn"] = c.VersionArn(n)
 		return out
 	}
+	// UNRECORDED: connector-version-last-modified — extrapolate
+	// A superseded version never changes, so its LastModified is the moment
+	// it was created. No recording shows what AWS reports for one.
 	v := c.Versions[n-1]
 	out := map[string]any{
 		"Arn":           c.Arn,

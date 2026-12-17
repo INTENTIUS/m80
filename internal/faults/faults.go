@@ -74,10 +74,9 @@ func (s *Set) Gate(operation string, w http.ResponseWriter, r *http.Request) boo
 			"message": "There is insufficient capacity to fulfill the request. Retry the request later.",
 		})
 	default:
-		// The model gives 409 and describes the error as "for unregistered
-		// MicroVMs"; the wording and member values are m80's own.
+		// The model gives 409 and the members. The wording is m80's own.
 		api.WriteError(w, http.StatusConflict, ConflictError, map[string]any{
-			"message":      "MicroVM is not registered: " + r.PathValue("microvmIdentifier"),
+			"message":      "Conflict",
 			"resourceId":   r.PathValue("microvmIdentifier"),
 			"resourceType": "MicroVM",
 		})

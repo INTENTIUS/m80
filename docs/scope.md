@@ -10,7 +10,7 @@ The Lambda MicroVMs control plane, and the data-plane edges a client can observe
 | MicroVMs | Run, suspend, resume, terminate, idle and suspend timers, the eight-hour session cap |
 | Tokens and endpoints | Per-VM tokens, checked on each VM's endpoint, which answers with a configurable stub and a state marker that survives suspend |
 | Network connectors | VPC egress connectors, with subnets and security groups as opaque strings |
-| Limits | Memory tiers, name patterns and lengths, connector bounds, token expiry and port grants, the account memory ceiling |
+| Limits | Memory tiers, name patterns and lengths, connector bounds, token expiry and port grants, the account memory ceiling, the per-architecture memory pools and the count limits |
 | `sts:GetCallerIdentity` | Off unless `-serve-sts`. Every other STS action answers 501 |
 | Failure injection | Off unless `-enable-injection`. See [lifecycle](lifecycle.md#drift-levers) |
 
@@ -29,7 +29,7 @@ The Lambda MicroVMs control plane, and the data-plane edges a client can observe
 
 ## Out of scope
 
-The model watch lists these as accepted differences (`conformance/accepted-drift.json`, under #119), so they stay visible.
+The model watch lists these as accepted differences (`conformance/accepted-drift.json`), so they stay visible.
 
 | Not emulated | Reason |
 |--------------|-----|

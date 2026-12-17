@@ -115,7 +115,7 @@ An operator installed some other way needs the same settings to run against m80.
 | These variables are set with `kubectl set env` after install | Chart 1.0.12 templates only the variables it knows. Newer charts take `extraEnvs` |
 | The account memory ceiling is raised | The suite runs more than two VMs at once, as [quotas](using-it.md#quotas-and-throttles) |
 | cert-manager is installed first | The chart declares `Certificate` and `Issuer` resources and fails without their CRDs. The upstream UAT README does not mention it |
-| The namespace carries `lambda.aws.amazon.com/manage-microvms=true` | The admission webhook rejects CRs without it. It is undocumented upstream |
+| The namespace carries `lambda.aws.amazon.com/manage-microvms=true` | The admission webhook rejects CRs without it |
 | The suite runs in a container | The `microvm` CLI is released for `linux/amd64` and `linux/arm64` only |
 | m80 is also the `m80-node` NodePort, and the runner's `AWS_ENDPOINT_URL` points there | The runner is a container, not a pod, so it cannot resolve cluster DNS. Without this, the drift cases cannot terminate a VM out of band and fail as "no drift detected". `microvm --direct` also follows `AWS_ENDPOINT_URL`, and talks to real AWS where it is unset |
 | `ACCOUNT_ID` is `000000000000` | m80's account, so ARNs match what the operator reads back |

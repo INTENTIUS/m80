@@ -246,7 +246,8 @@
         "X-aws-proxy-port": "9000"
       },
       "expect": {
-        "status": 403
+        "status": 403,
+        "bodyText": "Token authentication failed"
       }
     },
     {
@@ -260,7 +261,8 @@
         "X-aws-proxy-port": "not-a-port"
       },
       "expect": {
-        "status": 400
+        "status": 400,
+        "bodyText": "Bad Request"
       }
     },
     {

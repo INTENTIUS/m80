@@ -198,6 +198,10 @@ func (s *Service) allow() bool {
 	if s.cfg.RequestsPerInterval <= 0 {
 		return true
 	}
+	// UNRECORDED: throttle-fixed-window — extrapolate
+	// Throttling was never observed, so the window is m80's choice: fixed
+	// intervals aligned to the clock, counted from the first request, and an
+	// interval of zero or less is one second.
 	interval := int64(s.cfg.IntervalSeconds)
 	if interval <= 0 {
 		interval = 1
