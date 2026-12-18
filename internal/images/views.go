@@ -96,6 +96,9 @@ func versionDetail(img *Image, v *Version) map[string]any {
 		"updatedAt":              epoch(v.UpdatedAt),
 		"versionStateTimeBucket": stateTimeBucket(v.State, v.UpdatedAt),
 	}
+	if len(v.Tags) > 0 {
+		body["tags"] = v.Tags
+	}
 	v.Settings.render(body, img.Region)
 	return body
 }

@@ -91,6 +91,89 @@
       "method": "DELETE",
       "path": "/2025-09-09/microvm-images/${imageArn}",
       "expect": { "status": 200 }
+    },
+    {
+      "name": "x86-no-version",
+      "operation": "CreateMicrovmImage",
+      "method": "POST",
+      "path": "/2025-09-09/microvm-images",
+      "body": {
+        "baseImageArn": "${baseImageArn}",
+        "buildRoleArn": "${buildRoleArn}",
+        "codeArtifact": {
+          "uri": "${codeArtifactUri}"
+        },
+        "cpuConfigurations": [
+          {
+            "architecture": "X86_64"
+          }
+        ],
+        "name": "m80-conf-x86-default"
+      },
+      "expect": {
+        "status": 201
+      },
+      "capture": {
+        "defaultArn": "imageArn",
+        "defaultVersion": "imageVersion",
+        "usedBase": "baseImageVersion"
+      }
+    },
+    {
+      "name": "default-version-reads-back",
+      "operation": "GetMicrovmImageVersion",
+      "method": "GET",
+      "path": "/2025-09-09/microvm-images/${defaultArn}/versions/${defaultVersion}",
+      "expect": {
+        "status": 200,
+        "bodyMatch": {
+          "baseImageVersion": "3.0"
+        }
+      }
+    },
+    {
+      "name": "default-version-sent-back",
+      "operation": "UpdateMicrovmImage",
+      "method": "PUT",
+      "path": "/2025-09-09/microvm-images/${defaultArn}",
+      "body": {
+        "baseImageArn": "${baseImageArn}",
+        "buildRoleArn": "${buildRoleArn}",
+        "codeArtifact": {
+          "uri": "${codeArtifactUri}"
+        },
+        "cpuConfigurations": [
+          {
+            "architecture": "X86_64"
+          }
+        ],
+        "baseImageVersion": "${usedBase}"
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "default-image-until-updated",
+      "operation": "GetMicrovmImage",
+      "method": "GET",
+      "path": "/2025-09-09/microvm-images/${defaultArn}",
+      "expect": { "status": 200 },
+      "until": {
+        "path": "state",
+        "equals": "UPDATED",
+        "timeoutSec": 2700,
+        "intervalSec": 10
+      }
+    },
+    {
+      "name": "delete-default-image",
+      "operation": "DeleteMicrovmImage",
+      "method": "DELETE",
+      "path": "/2025-09-09/microvm-images/${defaultArn}",
+      "expect": {
+        "status": 200
+      }
     }
   ]
 }

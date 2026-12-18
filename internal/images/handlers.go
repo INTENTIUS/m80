@@ -202,11 +202,17 @@ func (h *handlers) spec(w http.ResponseWriter, region string, req *imageRequest)
 	// of a base image ARN it does not have. The recording echoed "1.0" for
 	// catalog version "1", so "N" and "N.0" both name version N. An omitted
 	// version builds on the newest AVAILABLE one, as the developer guide
-	// says, and still answers the recorded "1.0".
+	// says, and answers that version in the recorded "N.0" form, so Get's
+	// answer is accepted when sent back on an update.
 	base, ok := managedimages.ResolveVersion(region, *req.BaseImageArn, requested)
 	if !ok {
 		badRequest(w, "Invalid base image version: "+requested)
 		return Spec{}, false
+	}
+	settings := req.settings()
+	if settings.BaseImageVersion == nil {
+		v := base + ".0"
+		settings.BaseImageVersion = &v
 	}
 	arch, ok := oneArchitecture(w, req.architectures())
 	if !ok {
@@ -247,7 +253,7 @@ func (h *handlers) spec(w http.ResponseWriter, region string, req *imageRequest)
 		Description:      req.Description,
 		MemoryMiB:        memory,
 		CPUArchitectures: req.architectures(),
-		Settings:         req.settings(),
+		Settings:         settings,
 	}, true
 }
 

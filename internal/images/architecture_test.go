@@ -187,3 +187,43 @@ func TestUpdateCarriesArchitecture(t *testing.T) {
 		t.Errorf("3.0 builds %v", got)
 	}
 }
+
+// A create without baseImageVersion reads back the version it built on, and
+// Get's answer is accepted when sent back on an update of an x86 image.
+func TestOmittedBaseImageVersionReadsBack(t *testing.T) {
+	h := newHarness(t, nil)
+	rec, doc := h.do("POST", "/2025-09-09/microvm-images", withArchs(createBody("img"), "X86_64"))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create %d: %s", rec.Code, rec.Body.String())
+	}
+	if doc["baseImageVersion"] != "3.0" {
+		t.Errorf("create baseImageVersion %v, want 3.0", doc["baseImageVersion"])
+	}
+	arn := doc["imageArn"].(string)
+	_, v := h.do("GET", "/2025-09-09/microvm-images/"+arn+"/versions/1.0", nil)
+	if v["baseImageVersion"] != "3.0" {
+		t.Errorf("version baseImageVersion %v, want 3.0", v["baseImageVersion"])
+	}
+	_, list := h.do("GET", "/2025-09-09/microvm-images/"+arn+"/versions", nil)
+	if it := list["items"].([]any)[0].(map[string]any); it["baseImageVersion"] != "3.0" {
+		t.Errorf("listed baseImageVersion %v, want 3.0", it["baseImageVersion"])
+	}
+	up := withArchs(createBody("img"), "X86_64")
+	delete(up, "name")
+	up["baseImageVersion"] = v["baseImageVersion"]
+	if rec, doc := h.do("PUT", "/2025-09-09/microvm-images/"+arn, up); rec.Code != http.StatusOK {
+		t.Errorf("update with Get's version: %d %v", rec.Code, doc["message"])
+	}
+}
+
+// A version made by a create returns the create's tags as stored.
+func TestVersionReturnsCreateTags(t *testing.T) {
+	h := newHarness(t, nil)
+	b := createBody("img")
+	b["tags"] = map[string]any{"team": "a"}
+	_, doc := h.do("POST", "/2025-09-09/microvm-images", b)
+	_, v := h.do("GET", "/2025-09-09/microvm-images/"+doc["imageArn"].(string)+"/versions/1.0", nil)
+	if tags, _ := v["tags"].(map[string]any); tags["team"] != "a" {
+		t.Errorf("version tags %v, want team=a", v["tags"])
+	}
+}

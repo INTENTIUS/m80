@@ -116,7 +116,7 @@ func TestOmittedMembersAnswerAsRecorded(t *testing.T) {
 			t.Errorf("%s = %v (present %v), want null", k, v, has)
 		}
 	}
-	if doc["baseImageVersion"] != "1.0" {
+	if doc["baseImageVersion"] != "3.0" {
 		t.Errorf("baseImageVersion %v", doc["baseImageVersion"])
 	}
 	want := []any{"arn:aws:lambda:us-east-1:aws:network-connector:aws-network-connector:INTERNET_EGRESS"}
