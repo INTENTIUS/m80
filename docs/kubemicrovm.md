@@ -99,9 +99,9 @@ just uat-drills                 # or: just uat-drills break-it
 | Drill | Asserts |
 |---|---|
 | `break-it` | A build armed through `/_m80/inject` reaches `MicroVMImage` `FAILED`, an unarmed image still builds, and a failed connector puts its reason code on `MicroVMNetwork` |
-| `quota-refusal` | With `-max-account-memory-mib 4096`, a second 4096 MiB MicroVM is refused, and the operator's or m80's log names `ServiceQuotaExceeded` or the memory ceiling |
+| `quota-refusal` | With `-max-account-memory-mib 4096`, a second 4096 MiB MicroVM goes to `Failed`, and its `Ready=False` condition and a `Warning` event carry the service's 402 quota message. m80's own log does not count |
 
-`quota-refusal` restarts m80, so it refuses to run while other KubeMicroVM resources exist. Run it on a fresh `up.sh`. It restores m80's flags afterwards. These drills came from `kubemicrovm-ops`, where they ran against its tier estates.
+`quota-refusal` restarts m80, so it refuses to run while other KubeMicroVM resources exist. Run it on a fresh `up.sh`. It restores m80's flags afterwards.
 
 ## What the harness sets up, and why
 
