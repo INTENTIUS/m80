@@ -15,7 +15,7 @@ The guide, with the pass matrix, is [docs/kubemicrovm.md](../docs/kubemicrovm.md
 | File | Role |
 |---|---|
 | `up.sh` | Brings up the cluster and the stack, and re-running it recreates the cluster |
-| `drills.sh` | Failure drills: arms m80's injection and a lowered memory ceiling, and asserts the operator surfaces each failure. `just uat-drills` needs `M80_INJECTION=1 ./uat/up.sh` |
+| `drills.sh` | Failure drills. `break-it` asserts an injected build failure reaches `MicroVMImage` as `FAILED` and an injected connector failure puts its reason code on `MicroVMNetwork`. `quota-refusal` lowers m80's memory ceiling and asserts the operator marks the MicroVM that does not fit `Failed`, with a condition and a `Warning` event naming the 402 quota refusal. `just uat-drills` needs `M80_INJECTION=1 ./uat/up.sh` |
 | `run.sh` | Builds the runner image and runs the suite in it |
 | `Dockerfile` | The runner: Robot Framework, `kubectl`, the `microvm` CLI, the AWS CLI. The CLI is `uat/microvm-linux-<arch>` if present, otherwise downloaded from the release `MICROVM_CLI_VERSION` names (default: the latest) |
 | `matrix.py` | Turns a Robot `output.xml` into the pass matrix table |

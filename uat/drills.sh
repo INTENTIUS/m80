@@ -2,8 +2,7 @@
 # Failure drills: cause failures in m80 on purpose and check the KubeMicroVM
 # operator surfaces each one instead of hanging. KubeMicroVM's own UAT suite
 # tests the operator against an API that works; these test it against one
-# that does not. Moved here from kubemicrovm-ops, rewritten against plain
-# KubeMicroVM resources.
+# that does not.
 #
 #   ./uat/drills.sh [break-it|quota-refusal|all]     (default: all)
 #
@@ -11,9 +10,12 @@
 #                   reaches the MicroVMImage as FAILED, and a failed connector
 #                   reaches the MicroVMNetwork with its reason code. Needs m80
 #                   started with -enable-injection: M80_INJECTION=1 ./uat/up.sh
-#   quota-refusal   lowers m80's -max-account-memory-mib and asserts that when
-#                   a second MicroVM does not fit, the refusal names the quota.
-#                   Restarts m80, so it deletes its own resources first.
+#   quota-refusal   lowers m80's -max-account-memory-mib so a second MicroVM
+#                   does not fit, then asserts the operator marks that MicroVM
+#                   Failed, with a Ready=False condition and a Warning event
+#                   that carry the service's 402 quota refusal. m80's own log
+#                   does not count. Restarts m80, so it deletes its own
+#                   resources first.
 #
 # Overridable by environment variable: NS (the operator's namespace),
 # DRILL_NS, TIMEOUT (seconds a drill waits for the operator), CEILING_MIB,
@@ -187,7 +189,7 @@ YAML
 }
 
 quota_refusal() {
-    echo "==> quota-refusal: a MicroVM that does not fit names the quota (ceiling ${CEILING_MIB} MiB)"
+    echo "==> quota-refusal: the operator surfaces a MicroVM refused for quota (ceiling ${CEILING_MIB} MiB)"
     local vm_mib="${CEILING_MIB}"
 
     # m80 keeps its state in memory, so the restart below wipes it. Anything
@@ -228,25 +230,33 @@ YAML
         [ "${n}" = 1 ] && wait_for "the first MicroVM, which fits" Running microvm drill-quota-vm-1 -o jsonpath='{.status.state}'
     done
 
-    # Evidence must be an exact string only a refusal produces. A bare
-    # "quota" matches the operator's QuotaDiscovery startup line whether or
-    # not anything was refused.
-    local op_pat='ServiceQuotaExceeded' m80_pat='account memory ceiling reached'
-    local deadline=$((SECONDS + TIMEOUT)) where="" evidence="" state=""
+    # The operator has to put the refusal on the MicroVM: state Failed, a
+    # Ready=False condition and a Warning event, each carrying the service's
+    # 402 and its quota message. m80's own log is not evidence, since it
+    # shows m80 refused the run, not that the operator surfaced it.
+    local quota_msg='maximum allocated memory limit has been reached'
+    local deadline=$((SECONDS + TIMEOUT)) state="" cond="" event=""
     while [ "${SECONDS}" -lt "${deadline}" ]; do
-        evidence="$(k -n "${NS}" logs deploy/kube-microvm-operator --tail=400 2>/dev/null | grep -m1 "${op_pat}")"
-        [ -n "${evidence}" ] && { where="the operator's log"; break; }
-        evidence="$(k -n "${NS}" logs deploy/m80 --tail=400 2>/dev/null | grep -m1 "${m80_pat}")"
-        [ -n "${evidence}" ] && { where="m80's log"; break; }
-        sleep 5
+        state="$(k -n "${DRILL_NS}" get microvm drill-quota-vm-2 -o jsonpath='{.status.state}' 2>/dev/null)"
+        case "${state}" in Failed|Running) break ;; esac
+        sleep 3
     done
-    state="$(k -n "${DRILL_NS}" get microvm drill-quota-vm-2 -o jsonpath='{.status.state}' 2>/dev/null)"
-    [ -n "${where}" ] || fail "nothing named a quota within ${TIMEOUT}s. The second MicroVM is '${state:-without a state}':
-        a refused MicroVM that fails silently is what a real account would give too."
     [ "${state}" = Running ] && fail "the second MicroVM reached Running, so the ceiling did not bind"
-    echo "    the ceiling was named, in ${where}:"
-    printf '        %s\n' "${evidence}"
-    echo "    the second MicroVM is '${state:-without a state}', not Running"
+    [ "${state}" = Failed ] || fail "the second MicroVM is '${state:-without a state}' after ${TIMEOUT}s, not Failed.
+        The operator did not surface the quota refusal on the resource."
+    echo "    the second MicroVM is Failed"
+    cond="$(k -n "${DRILL_NS}" get microvm drill-quota-vm-2 \
+        -o jsonpath='{range .status.conditions[?(@.type=="Ready")]}{.status} {.reason}: {.message}{end}' 2>/dev/null)"
+    case "${cond}" in
+        False*"Status Code: 402"*|False*"${quota_msg}"*) echo "    its Ready condition names the quota:"
+            printf '        %s\n' "${cond}" ;;
+        *) fail "the second MicroVM's Ready condition does not name the quota (got '${cond}')" ;;
+    esac
+    event="$(k -n "${DRILL_NS}" get events --field-selector involvedObject.kind=MicroVM,involvedObject.name=drill-quota-vm-2,type=Warning \
+        -o jsonpath='{range .items[*]}{.reason}: {.message}{"\n"}{end}' 2>/dev/null | grep -m1 -e "${quota_msg}" -e 'Status Code: 402')"
+    [ -n "${event}" ] || fail "no Warning event on the second MicroVM names the quota"
+    echo "    a Warning event names it:"
+    printf '        %s\n' "${event}"
 
     gone microvm drill-quota-vm-2
     gone microvm drill-quota-vm-1
@@ -254,7 +264,7 @@ YAML
     set_m80_args "${ORIG}" || fail "m80 did not come back at its own ceiling"
     ORIG_ARGS=""
     echo "    m80 restored to its own flags"
-    echo "==> quota-refusal: the refusal names the quota"
+    echo "==> quota-refusal: the operator surfaced the quota refusal on the MicroVM"
 }
 
 # quota-refusal restarts m80, which ends this script's port-forward; it runs
