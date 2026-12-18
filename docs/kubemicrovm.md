@@ -123,7 +123,7 @@ An operator installed some other way needs the same settings to run against m80.
 ## Pass matrix
 
 <!-- matrix:start -->
-Recorded 2026-12-16 against KubeMicroVM v1.0.19's suite and operator chart 1.0.19, with VM endpoints on (`M80_VM_ENDPOINTS=1`) and `EMULATED=true`, as their own gate runs it. CI runs the suite against every pull request (`.github/workflows/uat.yml`) and fails the build if the result moves in either direction from this matrix and `uat/expected-failures.txt`.
+Recorded 2026-12-16 against KubeMicroVM v1.0.19's suite and operator chart 1.0.19, with VM endpoints on (`M80_VM_ENDPOINTS=1`) and `EMULATED=true`, as their own gate runs it. CI runs the suite on every pull request in the merge queue (`.github/workflows/uat.yml`) and fails the build if the result moves in either direction from this matrix and `uat/expected-failures.txt`.
 
 **68 of 72 cases pass.** Three fail and one is skipped.
 

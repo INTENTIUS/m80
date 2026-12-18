@@ -75,6 +75,9 @@ jobs:
           ./scripts/check-pending.py < health.json
 
   uat:
+    # The queue run tests each pull request on top of main, so a pull request
+    # skips it. A skipped job counts as passing for the required check.
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
