@@ -15,6 +15,8 @@ package tags
 import (
 	"net/http"
 	"strings"
+
+	"github.com/intentius/m80/conformance"
 )
 
 // Resource is a kind of taggable thing. Each resource package implements it
@@ -30,10 +32,11 @@ type Resource interface {
 	UpdateTags(region, arn string, update func(map[string]string) map[string]string) bool
 }
 
-// Model constraints on a tag.
-const (
-	MaxKeyLength   = 128
-	MaxValueLength = 256
+// Model constraints on a tag, read from the embedded inventory so a limit AWS
+// moves reaches m80 with `modelwatch -update` and no constant to edit.
+var (
+	MinKeyLength, MaxKeyLength = conformance.Range("Lambda Microvms", "TagKey")
+	_, MaxValueLength          = conformance.Range("Lambda Microvms", "TagValue")
 )
 
 // registry resolves an ARN to whichever resource package owns it.

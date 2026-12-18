@@ -144,9 +144,14 @@ var AWSDefaultRates = map[string]int{
 }
 
 // ParseOperationRates reads "Operation=N,Operation=N" over the AWS defaults
-// when withDefaults is set. Operations are not validated against the route
-// table here; an unknown name simply never matches.
+// when withDefaults is set. A name m80 has no route for is refused: it would
+// never match a request, and a misspelt operation would run unthrottled with
+// no sign of why.
 func ParseOperationRates(spec string, withDefaults bool) (map[string]int, error) {
+	routed := map[string]bool{}
+	for _, r := range api.Routes {
+		routed[r.Operation] = true
+	}
 	out := map[string]int{}
 	if withDefaults {
 		for k, v := range AWSDefaultRates {
@@ -163,7 +168,11 @@ func ParseOperationRates(spec string, withDefaults bool) (map[string]int, error)
 		if !ok || strings.TrimSpace(name) == "" || err != nil || n < 0 {
 			return nil, fmt.Errorf("%q is not Operation=N", part)
 		}
-		out[strings.TrimSpace(name)] = n
+		name = strings.TrimSpace(name)
+		if !routed[name] {
+			return nil, fmt.Errorf("%q: m80 serves no operation named %s", part, name)
+		}
+		out[name] = n
 	}
 	if len(out) == 0 {
 		return nil, nil

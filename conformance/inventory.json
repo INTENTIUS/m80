@@ -701,6 +701,9 @@
         "required": [
           "Configuration",
           "Name"
+        ],
+        "idempotencyTokens": [
+          "ClientToken"
         ]
       },
       "CreateNetworkConnectorResponse": {
@@ -1782,6 +1785,9 @@
         },
         "required": [
           "Identifier"
+        ],
+        "idempotencyTokens": [
+          "ClientToken"
         ]
       },
       "UpdateNetworkConnectorResponse": {
@@ -2075,6 +2081,9 @@
           "buildRoleArn",
           "codeArtifact",
           "name"
+        ],
+        "idempotencyTokens": [
+          "clientToken"
         ]
       },
       "CreateMicrovmImageRequestClientTokenString": {
@@ -3096,6 +3105,9 @@
         },
         "required": [
           "imageIdentifier"
+        ],
+        "idempotencyTokens": [
+          "clientToken"
         ]
       },
       "RunMicrovmRequestClientTokenString": {
@@ -3305,6 +3317,9 @@
           "buildRoleArn",
           "codeArtifact",
           "imageIdentifier"
+        ],
+        "idempotencyTokens": [
+          "clientToken"
         ]
       },
       "UpdateMicrovmImageRequestClientTokenString": {

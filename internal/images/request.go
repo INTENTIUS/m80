@@ -6,6 +6,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/intentius/m80/conformance"
 )
 
 // imageRequest is every member of the model's CreateMicrovmImageRequest and
@@ -46,13 +48,48 @@ const (
 	logStreamPattern = `[^:*]*`
 	kmsPattern       = `(arn:aws[a-z-]*:kms:[a-z0-9-]+:[0-9]{12}:(key|alias)/[a-zA-Z0-9:/_-]+|alias/[a-zA-Z0-9:/_-]+|[a-zA-Z0-9-]+)`
 	tagPattern       = `([\p{L}\p{Z}\p{N}_.:/=+\-@]*)`
+)
 
+// The model's bounds, read from the embedded inventory so a limit AWS moves
+// reaches m80 with `modelwatch -update` and no constant to edit.
+var (
 	// MaxEnvironmentVariables is EnvironmentVariableMap's max. The developer
 	// guide still says 50; the model has said 100 since 2026-11-05, and the
 	// model wins.
-	MaxEnvironmentVariables = 100
-	maxEgressConnectors     = 1
+	_, MaxEnvironmentVariables = model("EnvironmentVariableMap")
+	_, maxCreateEgress         = model("CreateMicrovmImageRequestEgressNetworkConnectorsList")
+	_, maxUpdateEgress         = model("UpdateMicrovmImageRequestEgressNetworkConnectorsList")
+	_, maxResources            = model("ResourcesList")
+
+	nonBlankLen   = span(model("NonBlankString"))
+	versionLen    = span(model("Version"))
+	roleLen       = span(model("RoleArn"))
+	logGroupLen   = span(model("CloudWatchLoggingLogGroupString"))
+	logStreamLen  = span(model("CloudWatchLoggingLogStreamString"))
+	connectorLen  = span(model("NetworkConnector"))
+	portRange     = span(model("HooksPortInteger"))
+	runHook       = span(model("MicrovmHooksRunTimeoutInSecondsInteger"))
+	resumeHook    = span(model("MicrovmHooksResumeTimeoutInSecondsInteger"))
+	suspendHook   = span(model("MicrovmHooksSuspendTimeoutInSecondsInteger"))
+	terminateHook = span(model("MicrovmHooksTerminateTimeoutInSecondsInteger"))
+	readyHook     = span(model("MicrovmImageHooksReadyTimeoutInSecondsInteger"))
+	validateHook  = span(model("MicrovmImageHooksValidateTimeoutInSecondsInteger"))
+	envKeyLen     = span(model("EnvironmentVariableKey"))
+	envValueLen   = span(model("EnvironmentVariableValue"))
+	kmsLen        = span(model("KmsKeyIdentifier"))
+	nameLen       = span(model("ImageName"))
+	tagKeyLen     = span(model("TagKey"))
+	tagValueLen   = span(model("TagValue"))
+	createToken   = span(model("CreateMicrovmImageRequestClientTokenString"))
+	updateToken   = span(model("UpdateMicrovmImageRequestClientTokenString"))
 )
+
+// bounds is one shape's min and max.
+type bounds struct{ min, max int }
+
+func model(shape string) (min, max int) { return conformance.Range("Lambda Microvms", shape) }
+
+func span(min, max int) bounds { return bounds{min, max} }
 
 var (
 	nonBlankRe  = whole(nonBlankPattern)
@@ -209,22 +246,26 @@ func (req *imageRequest) constraints(create bool) []string {
 		c.enum(path, cfg.Architecture, Architectures)
 	}
 
-	c.str("baseImageArn", req.BaseImageArn, 1, 2048, nonBlankPattern, nonBlankRe, false)
-	c.str("baseImageVersion", req.BaseImageVersion, 1, 2048, nonBlankPattern, nonBlankRe, false)
-	c.str("buildRoleArn", req.BuildRoleArn, 20, 2048, rolePattern, roleRe, false)
+	c.str("baseImageArn", req.BaseImageArn, nonBlankLen.min, nonBlankLen.max, nonBlankPattern, nonBlankRe, false)
+	c.str("baseImageVersion", req.BaseImageVersion, versionLen.min, versionLen.max, nonBlankPattern, nonBlankRe, false)
+	c.str("buildRoleArn", req.BuildRoleArn, roleLen.min, roleLen.max, rolePattern, roleRe, false)
 	if req.CodeArtifact != nil {
-		c.str("codeArtifact.uri", req.CodeArtifact.URI, 1, 2048, nonBlankPattern, nonBlankRe, false)
+		c.str("codeArtifact.uri", req.CodeArtifact.URI, nonBlankLen.min, nonBlankLen.max, nonBlankPattern, nonBlankRe, false)
 	}
 	if l := req.Logging; l != nil && l.CloudWatch != nil {
-		c.str("logging.cloudWatch.logGroup", l.CloudWatch.LogGroup, 1, 512, logGroupPattern, logGroupRe, false)
-		c.str("logging.cloudWatch.logStream", l.CloudWatch.LogStream, 1, 512, logStreamPattern, logStreamRe, false)
+		c.str("logging.cloudWatch.logGroup", l.CloudWatch.LogGroup, logGroupLen.min, logGroupLen.max, logGroupPattern, logGroupRe, false)
+		c.str("logging.cloudWatch.logStream", l.CloudWatch.LogStream, logStreamLen.min, logStreamLen.max, logStreamPattern, logStreamRe, false)
 	}
-	c.listMax("egressNetworkConnectors", len(req.EgressNetworkConnectors), maxEgressConnectors,
+	maxEgress, token := maxUpdateEgress, updateToken
+	if create {
+		maxEgress, token = maxCreateEgress, createToken
+	}
+	c.listMax("egressNetworkConnectors", len(req.EgressNetworkConnectors), maxEgress,
 		"["+strings.Join(req.EgressNetworkConnectors, ", ")+"]")
 	for i, nc := range req.EgressNetworkConnectors {
-		c.str(fmt.Sprintf("egressNetworkConnectors.%d.member", i+1), &nc, 1, 2048, "", nil, false)
+		c.str(fmt.Sprintf("egressNetworkConnectors.%d.member", i+1), &nc, connectorLen.min, connectorLen.max, "", nil, false)
 	}
-	c.listMax("resources", len(req.Resources), 1, "resources")
+	c.listMax("resources", len(req.Resources), maxResources, "resources")
 	for i, r := range req.Resources {
 		if r.MinimumMemoryInMiB == nil {
 			c.null(fmt.Sprintf("resources.%d.member.minimumMemoryInMiB", i+1))
@@ -234,37 +275,38 @@ func (req *imageRequest) constraints(create bool) []string {
 		c.enum(fmt.Sprintf("additionalOsCapabilities.%d.member", i+1), &req.AdditionalOsCapabilities[i], capabilities)
 	}
 	if h := req.Hooks; h != nil {
-		c.num("hooks.port", h.Port, 1, 65535)
+		c.num("hooks.port", h.Port, portRange.min, portRange.max)
 		if m := h.MicrovmHooks; m != nil {
 			for _, hk := range []struct {
 				name    string
 				state   *string
 				timeout *int
+				limit   bounds
 			}{
-				{"run", m.Run, m.RunTimeout},
-				{"resume", m.Resume, m.ResumeTimeout},
-				{"suspend", m.Suspend, m.SuspendTimeout},
-				{"terminate", m.Terminate, m.TerminateTimeout},
+				{"run", m.Run, m.RunTimeout, runHook},
+				{"resume", m.Resume, m.ResumeTimeout, resumeHook},
+				{"suspend", m.Suspend, m.SuspendTimeout, suspendHook},
+				{"terminate", m.Terminate, m.TerminateTimeout, terminateHook},
 			} {
 				c.enum("hooks.microvmHooks."+hk.name, hk.state, hookStates)
-				c.num("hooks.microvmHooks."+hk.name+"TimeoutInSeconds", hk.timeout, 1, 60)
+				c.num("hooks.microvmHooks."+hk.name+"TimeoutInSeconds", hk.timeout, hk.limit.min, hk.limit.max)
 			}
 		}
 		if m := h.ImageHooks; m != nil {
 			c.enum("hooks.microvmImageHooks.ready", m.Ready, hookStates)
-			c.num("hooks.microvmImageHooks.readyTimeoutInSeconds", m.ReadyTimeout, 1, 3600)
+			c.num("hooks.microvmImageHooks.readyTimeoutInSeconds", m.ReadyTimeout, readyHook.min, readyHook.max)
 			c.enum("hooks.microvmImageHooks.validate", m.Validate, hookStates)
-			c.num("hooks.microvmImageHooks.validateTimeoutInSeconds", m.ValidateTimeout, 1, 3600)
+			c.num("hooks.microvmImageHooks.validateTimeoutInSeconds", m.ValidateTimeout, validateHook.min, validateHook.max)
 		}
 	}
 	c.stringMap("environmentVariables", req.EnvironmentVariables, MaxEnvironmentVariables,
-		1, 256, nonBlankPattern, nonBlankRe, 4096, "", nil, true)
-	c.str("kmsKeyIdentifier", req.KmsKeyIdentifier, 1, 2048, kmsPattern, kmsRe, false)
+		envKeyLen.min, envKeyLen.max, nonBlankPattern, nonBlankRe, envValueLen.max, "", nil, true)
+	c.str("kmsKeyIdentifier", req.KmsKeyIdentifier, kmsLen.min, kmsLen.max, kmsPattern, kmsRe, false)
 	if create {
-		c.str("name", req.Name, 1, 64, "", nil, false)
-		c.stringMap("tags", req.Tags, 0, 1, 128, tagPattern, tagRe, 256, tagPattern, tagRe, false)
+		c.str("name", req.Name, nameLen.min, nameLen.max, "", nil, false)
+		c.stringMap("tags", req.Tags, 0, tagKeyLen.min, tagKeyLen.max, tagPattern, tagRe, tagValueLen.max, tagPattern, tagRe, false)
 	}
-	c.str("clientToken", req.ClientToken, 1, 128, "", nil, false)
+	c.str("clientToken", req.ClientToken, token.min, token.max, "", nil, false)
 	return c.f
 }
 

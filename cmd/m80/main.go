@@ -77,9 +77,9 @@ func main() {
 	throttleReason := flag.String("throttle-reason", "",
 		"ThrottleReason on throttles for the connector and tags families; the MicroVM model has no Reason member")
 	opThrottles := flag.String("throttle-operations", "",
-		"per-operation rate limits as Operation=N,... requests per interval, e.g. RunMicrovm=5,SuspendMicrovm=2")
+		"per-operation rate limits as Operation=N,..., N requests per -throttle-interval-seconds (so per second only at the default interval), e.g. RunMicrovm=5,SuspendMicrovm=2; an operation m80 does not serve is refused")
 	awsThrottles := flag.Bool("throttle-aws-defaults", false,
-		"apply AWS's documented default rate for each MicroVM operation (RunMicrovm 5/s, GetMicrovm 100/s, and so on); -throttle-operations overrides single entries")
+		"apply AWS's documented default rate for each MicroVM operation (RunMicrovm 5, GetMicrovm 100, and so on), per -throttle-interval-seconds, so per second only at the default interval; -throttle-operations overrides single entries")
 	retryAfter := flag.Int("throttle-retry-after-seconds", 0, "Retry-After on throttles; 0 omits it")
 	// Failure injection is destructive by design and nothing under /_m80/ is
 	// signed, so anything that can reach the port can arm a lever. Off unless

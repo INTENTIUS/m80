@@ -76,16 +76,12 @@ const (
 	ProtocolDualStack = "DualStack"
 )
 
-// Model constraints on the VPC egress configuration.
-const (
-	MaxClientToken = 64
-	MaxName        = 140
-)
-
-// The list bounds are the model's, read from the embedded inventory rather
-// than written here, so a limit AWS raises (security groups went from 5 to 16
-// on 2026-10-12) arrives with `modelwatch -update`.
+// The bounds are the model's, read from the embedded inventory rather than
+// written here, so a limit AWS raises (security groups went from 5 to 16 on
+// 2026-10-12) arrives with `modelwatch -update`.
 var (
+	_, MaxClientToken                    = bounds("ClientTokenString")
+	_, MaxName                           = bounds("NetworkConnectorName")
 	MinSubnets, MaxSubnets               = bounds("NetworkConnectorSubnetIds")
 	MinSecurityGroups, MaxSecurityGroups = bounds("NetworkConnectorSecurityGroupIds")
 )

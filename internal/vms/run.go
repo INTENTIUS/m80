@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/intentius/m80/conformance"
 	"github.com/intentius/m80/internal/api"
 	"github.com/intentius/m80/internal/limits"
 )
@@ -125,11 +126,11 @@ func (req *runRequest) constraints() []string {
 	if req.ImageIdentifier == nil {
 		f = append(f, nullFailure("imageIdentifier"))
 	}
-	str("imageIdentifier", req.ImageIdentifier, 1, 256, "", nil, false)
+	str("imageIdentifier", req.ImageIdentifier, imageIDLen.min, imageIDLen.max, "", nil, false)
 	list("ingressNetworkConnectors", req.IngressNetworkConnectors)
 	list("egressNetworkConnectors", req.EgressNetworkConnectors)
-	str("imageVersion", req.ImageVersion, 1, 2048, versionPattern, versionRe, false)
-	str("executionRoleArn", req.ExecutionRoleArn, 20, 2048, rolePattern, roleRe, false)
+	str("imageVersion", req.ImageVersion, versionLen.min, versionLen.max, versionPattern, versionRe, false)
+	str("executionRoleArn", req.ExecutionRoleArn, roleLen.min, roleLen.max, rolePattern, roleRe, false)
 	if p := req.IdlePolicy; p != nil {
 		// UNRECORDED: idle-policy-required — follow-the-model
 		// idlePolicy is optional, and when present the model's IdlePolicy
@@ -147,20 +148,42 @@ func (req *runRequest) constraints() []string {
 		if p.AutoResumeEnabled == nil {
 			f = append(f, nullFailure("idlePolicy.autoResumeEnabled"))
 		}
-		num("idlePolicy.maxIdleDurationSeconds", p.MaxIdleDurationSeconds, 60, 0)
-		num("idlePolicy.suspendedDurationSeconds", p.SuspendedDurationSeconds, 0, 0)
+		num("idlePolicy.maxIdleDurationSeconds", p.MaxIdleDurationSeconds, idleRange.min, idleRange.max)
+		num("idlePolicy.suspendedDurationSeconds", p.SuspendedDurationSeconds, suspendedRange.min, suspendedRange.max)
 	}
-	str("kmsKeyIdentifier", req.KmsKeyIdentifier, 1, 2048, kmsPattern, kmsRe, false)
+	str("kmsKeyIdentifier", req.KmsKeyIdentifier, kmsLen.min, kmsLen.max, kmsPattern, kmsRe, false)
 	// The member's documentation says 16,384 bytes; the trait the
 	// constraint layer is built from says 4096, and the trait is what runs.
-	str("runHookPayload", req.RunHookPayload, 0, 4096, "", nil, true)
-	num("maximumDurationInSeconds", req.MaximumDurationInSeconds, 1, MaximumDurationSeconds)
-	str("clientToken", req.ClientToken, 1, 128, "", nil, false)
+	str("runHookPayload", req.RunHookPayload, payloadLen.min, payloadLen.max, "", nil, true)
+	num("maximumDurationInSeconds", req.MaximumDurationInSeconds, durationRange.min, durationRange.max)
+	str("clientToken", req.ClientToken, tokenLen.min, tokenLen.max, "", nil, false)
 	return f
 }
 
-// maxConnectors is NetworkConnectorList's max length, for both directions.
-const maxConnectors = 10
+// The model's bounds on RunMicrovmRequest, read from the embedded inventory
+// so a limit AWS moves reaches m80 with `modelwatch -update` and no constant
+// to edit. A max of 0 is a shape with only a min.
+var (
+	// maxConnectors is NetworkConnectorList's max length, for both directions.
+	_, maxConnectors = model("NetworkConnectorList")
+
+	imageIDLen     = span(model("MicrovmImageIdentifier"))
+	versionLen     = span(model("Version"))
+	roleLen        = span(model("RoleArn"))
+	idleRange      = span(model("IdlePolicyMaxIdleDurationSecondsInteger"))
+	suspendedRange = span(model("IdlePolicySuspendedDurationSecondsInteger"))
+	kmsLen         = span(model("KmsKeyIdentifier"))
+	payloadLen     = span(model("RunHookPayload"))
+	durationRange  = span(model("RunMicrovmRequestMaximumDurationInSecondsInteger"))
+	tokenLen       = span(model("RunMicrovmRequestClientTokenString"))
+)
+
+// bounds is one shape's min and max.
+type bounds struct{ min, max int }
+
+func model(shape string) (min, max int) { return conformance.Range("Lambda Microvms", shape) }
+
+func span(min, max int) bounds { return bounds{min, max} }
 
 // isManagedConnector reports whether an identifier names one of the
 // service-owned connectors — arn:aws:lambda:<region>:aws:network-connector:
