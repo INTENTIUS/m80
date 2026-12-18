@@ -338,8 +338,10 @@ func (e *Endpoint) serve(w http.ResponseWriter, r *http.Request, region, id stri
 			unavailable(w)
 			return
 		}
+		// UNRECORDED: endpoint-connection-bound — extrapolate
 		// The connection, a WebSocket tunnel included, lasts only as long as
-		// the VM stays RUNNING and the token stays good.
+		// the VM stays RUNNING and the token stays good. No recording holds a
+		// connection open past either.
 		ctx, stop := e.bound(r.Context(), left, t.ExpiresAt)
 		defer stop()
 		proxy(w, r.WithContext(ctx), id, addr)

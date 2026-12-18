@@ -89,6 +89,7 @@ type Expect struct {
 	ErrorType      string          `json:"errorType,omitempty"`
 	ErrorTypeOneOf []string        `json:"errorTypeOneOf,omitempty"`
 	BodyMatch      json.RawMessage `json:"bodyMatch,omitempty"`
+	BodyText       string          `json:"bodyText,omitempty"`
 	ItemShape      *ItemShape      `json:"itemShape,omitempty"`
 }
 
@@ -485,6 +486,9 @@ func (r *Runner) check(s Scenario, st Step, status int, body []byte, errType str
 		if !ok {
 			return Fail, fmt.Sprintf("error type %q not in %v", errType, st.Expect.ErrorTypeOneOf), false, false
 		}
+	}
+	if st.Expect.BodyText != "" && strings.TrimSpace(string(body)) != st.Expect.BodyText {
+		return Fail, fmt.Sprintf("body %q, want %q", truncate(body), st.Expect.BodyText), false, false
 	}
 	if len(st.Expect.BodyMatch) > 0 {
 		if detail, ok := subsetMatch(st.Expect.BodyMatch, body); !ok {
